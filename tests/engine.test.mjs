@@ -39,3 +39,14 @@ test('a warning cannot silently turn into a complete score', () => {
   assert.equal(result.state,'review')
   assert.ok(!result.xml)
 })
+
+import {compareEvidence} from '../web/score.mjs'
+const printed = [{chords:[{symbol:'Am'},{symbol:'E'},{symbol:'Dm'}]}]
+const extracted = ['Am','E','Dm'].map((symbol,i)=>({symbol,measure:i+1}))
+test('missing glyphs and ambiguous or shifted chord labels block export',()=>{
+  assert.equal(compareEvidence(printed,extracted,[]).length,0)
+  assert.ok(compareEvidence(printed,extracted,[2]).length)
+  assert.ok(compareEvidence(printed,extracted.slice(0,1),[]).length)
+  assert.ok(compareEvidence(printed,[extracted[1],extracted[0],extracted[2]],[]).length)
+  assert.ok(compareEvidence([{chords:[{symbol:'Am',review:true}]}],extracted.slice(0,1),[]).length)
+})

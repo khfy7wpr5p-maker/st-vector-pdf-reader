@@ -37,14 +37,14 @@
             <button id="next" aria-label="Sonraki sayfa">›</button>
           </div>
         </div>
-        <div id="stage"><div id="sheet"><div id="canvasSlot"></div><div aria-hidden="true" id="marker" hidden></div></div></div>
+        <div id="stage"><div id="sheet"><div id="canvasSlot"></div><div id="hits" aria-hidden="true"></div><div aria-hidden="true" id="marker" hidden></div></div></div>
       </section>
       <div class="grid">
         <section class="panel" aria-labelledby="printed">
           <div class="sectiontitle"><h2 id="printed">Yazılı akorlar</h2><span class="count" id="count"></span></div>
           <div id="symbols" role="group" aria-label="Bu sayfadaki akor adayları"></div>
           <p id="hint" aria-live="polite"></p>
-          <button id="audition" disabled>Akoru dinle</button>
+          <div id="tracking" role="status"></div>
         </section>
         <section class="panel" aria-labelledby="conversion">
           <div class="sectiontitle"><h2 id="conversion">Nota okuma</h2><span id="engine"></span></div>
@@ -54,7 +54,7 @@
           <button id="xml" disabled>MusicXML indir</button></div>
         </section>
       </div>
-      <footer><span>Önizleme · Dörtlük = 60 BPM · Öğretmen kontrolü gerekir.</span><button id="report" disabled>Raporu indir</button></footer>
+      <footer><span>Yazıldığı sırada · Dörtlük = 60 BPM · Tekrarlar açılmaz.</span><button id="report" disabled>Raporu indir</button></footer>
     </div>
   </main>
 </body>

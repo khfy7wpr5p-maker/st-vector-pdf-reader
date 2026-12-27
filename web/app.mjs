@@ -1,6 +1,8 @@
 import {openPdf, maxSize, render} from './pdf-reader.mjs'
 import {chooseRoute, convert} from './engine.mjs'
-import {triad, scorePreview, listen, stop} from './triad.mjs'
+import {chordNotes} from './triad.mjs'
+import {inspectScore} from './score.mjs'
+import {audition,playScore,stop,stopAll} from './audio.mjs'
 import {examplePdf} from './sample.mjs'
 
 const el = id => document.getElementById(id)
@@ -19,13 +21,13 @@ const states = {
 let current
 
 function reset() {
-  stop()
+  stopAll()
   current?.abort.abort()
   current = null
   el('work').hidden = true
   el('marker').hidden = true
-  for (const id of ['canvasSlot','symbols','problems','engine','hint','summary']) el(id).replaceChildren()
-  for (const id of ['play','audition','xml','report']) el(id).disabled = true
+  for (const id of ['canvasSlot','hits','symbols','problems','engine','hint','summary']) el(id).replaceChildren()
+  for (const id of ['play','xml','report']) el(id).disabled = true
   el('engine').removeAttribute('data-state')
 }
 
@@ -38,49 +40,83 @@ function failure(error) {
       ? error.message : 'PDF açılamadı. Dosyayı kontrol edip tekrar deneyin.'
 }
 
-function selectChord(session, page, index) {
-  stop()
-  const chord = page.chords[index]
-  const {box, source, symbol, review} = chord
-  const marker = el('marker')
-  marker.hidden = false
-  Object.assign(marker.style, {
+function position(node,box,page) {
+  Object.assign(node.style, {
     left:100*box.x/page.width+'%',top:100*box.y/page.height+'%',
     width:100*box.w/page.width+'%',height:100*box.h/page.height+'%',
   })
-  const stage = el('stage')
-  stage.scrollLeft = marker.offsetLeft - stage.clientWidth/2
-  Array.from(el('symbols').children).forEach((node,i)=>node.setAttribute('aria-pressed',String(i===index)))
-  session.triad = review ? null : triad(symbol)
-  el('audition').disabled = !session.triad
+}
+
+function selectChord(session,page,index,tap = false) {
+  const chord = page.chords[index]
+  const {box,source,symbol,review} = chord
+  if (!tap || !session.playing) {
+    const marker = el('marker')
+    marker.hidden = false
+    position(marker,box,page)
+    const stage = el('stage')
+    stage.scrollLeft = marker.offsetLeft - stage.clientWidth/2
+    if (session.playing) {
+      const bounds = marker.getBoundingClientRect()
+      if (bounds.top < 0 || bounds.bottom > innerHeight) marker.scrollIntoView({block:'center'})
+    }
+    Array.from(el('symbols').children).forEach((node,i)=>{
+      node.setAttribute('aria-pressed',String(i===index))
+      if (i===index && session.playing) node.setAttribute('aria-current','true')
+      else node.removeAttribute('aria-current')
+    })
+  }
+  const pitches = review ? null : chordNotes(symbol)
+  if (tap && pitches) audition(pitches).catch(()=>audioError(session))
   el('hint').textContent = review
     ? '“'+source+'” belirsiz. Akor adını sayfadan doğrulayın.'
-    : (symbol+' seçildi. '+(session.triad ? 'Yalnızca bu akoru dinleyebilirsiniz.' : 'Bu akor türü için ses önizlemesi yok.'))
+    : (pitches ? 'Akoru ayrıca duymak için adına dokunun.' : 'Bu simge için akor önizlemesi yok.')
+}
+
+function follow(session,marker) {
+  if (session !== current || !session.playing) return
+  session.marker = marker
+  if (marker.page !== session.index+1) {
+    if (session.pendingPage !== marker.page) show(session,marker.page-1)
+    return
+  }
+  const page = session.pages[session.index]
+  const index = page.chords.findIndex(c=>c.box===marker.box)
+  if (index >= 0) {
+    selectChord(session,page,index)
+    const buttons = el('symbols')
+    const active = buttons.children[index]
+    const delta = active.getBoundingClientRect().top-buttons.getBoundingClientRect().top
+    if (delta < 0 || delta+active.offsetHeight > buttons.clientHeight)
+      buttons.scrollTop += delta - buttons.clientHeight/2
+    el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
+  }
 }
 
 async function show(session, index) {
   const page = session.pages[index]
   const signal = session.abort.signal
   if (!page || signal.aborted) return
-  stop()
+  session.pendingPage = page.number
   el('next').disabled = el('prev').disabled = true
   const canvas = document.createElement('canvas')
   canvas.setAttribute('aria-label','PDF, sayfa '+page.number)
   canvas.setAttribute('role','img')
   try { await render(session.pdf,page.number,canvas,signal) }
   catch (err) { if (!signal.aborted) failure(err); return }
-  if (signal.aborted) return
+  if (signal.aborted || session.pendingPage !== page.number) return
+  session.pendingPage = null
   session.index = index
   el('canvasSlot').replaceChildren(canvas)
   el('kind').textContent = kinds[page.kind]
   el('number').textContent = page.number+' / '+session.pages.length
-  el('prev').disabled = !index
-  el('next').disabled = index === session.pages.length-1
+  el('prev').disabled = !!session.playing || !index
+  el('next').disabled = !!session.playing || index === session.pages.length-1
   el('count').textContent = page.chords.length+' aday'
   el('symbols').replaceChildren()
   el('marker').hidden = true
-  el('audition').disabled = true
-  session.triad = null
+  el('hits').replaceChildren()
+  el('stage').scrollLeft = 0
   el('hint').textContent = page.kind === 'scan' ? 'Bu sayfa için OMR gerekir.' :
     'Okunabilir bir akor satırı bulunamadı.'
   page.chords.forEach((chord,i)=>{
@@ -90,10 +126,17 @@ async function show(session, index) {
     button.append(label)
     if (chord.review) button.append(' ?')
     button.setAttribute('aria-label', (i+1)+'. '+chord.source+(chord.review ? ', kontrol gerekli' : ''))
-    button.onclick = () => selectChord(session,page,i)
+    button.onclick = () => selectChord(session,page,i,true)
+    const hit = document.createElement('button')
+    hit.tabIndex = -1
+    hit.setAttribute('aria-label',chord.source)
+    hit.onclick = button.onclick
+    position(hit,chord.box,page)
+    el('hits').append(hit)
     el('symbols').append(button)
   })
-  if (page.chords.length) selectChord(session,page,0)
+  if (session.playing && session.marker) follow(session,session.marker)
+  else if (page.chords.length) selectChord(session,page,0)
 }
 
 function present(session,result) {
@@ -101,12 +144,15 @@ function present(session,result) {
   const [label,description] = states[state] || states.error
   el('engine').textContent = label
   el('engine').dataset.state = state
-  session.preview = xml ? scorePreview(xml) : null
+  session.preview = result.score
+  el('tracking').textContent = result.score?.markers.length ? 'Akor takibi hazır' : ''
+  el('symbols').closest('section').hidden = session.pages.every(p=>!p.chords.length)
+  el('symbols').closest('.grid').classList.toggle('solo',session.pages.every(p=>!p.chords.length))
   session.xml = xml
   session.engine = {state,notes,bars,unread,notices}
   el('summary').textContent = state === 'ready'
-    ? bars+' ölçü ve '+notes+' nota okundu. '+(session.preview
-      ? 'Tek sesli önizleme hazır. Akorlar ayrı dinlenir.' : 'Bu yapı kısa, tek sesli önizlemeye uygun değil.')
+    ? bars+' ölçü ve '+notes+' nota okundu. '+(session.preview.markers.length
+      ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
   el('problems').hidden = !(unread.length || notices.length)
   const warnings = unread.map(u=>'Ölçü '+u.bar+' · '+u.staff+' · '+u.why).concat(notices)
@@ -151,7 +197,7 @@ async function read(file) {
     const result = route === 'copyist' ? await convert(bytes,signal) : {state:route}
     signal.throwIfAborted()
     session.ms = Math.round(performance.now()-started)
-    present(session,result)
+    present(session,inspectScore(result,session.pages))
   } catch (e) { if (!signal.aborted) failure(e) }
   finally { clearTimeout(timeout) }
 }
@@ -178,21 +224,31 @@ el('report').onclick = () => {
   const {pages,engine,ms} = current
   download(JSON.stringify({schema:1,ms,pages,engine},null,2),'inceleme.json','application/json')
 }
-function audioError() {
-  stop()
-  el('message').textContent = 'Bu cihazda ses önizlemesi başlatılamadı.'
+function audioError(session) {
+  if (current === session) el('message').textContent = 'Bu cihazda ses önizlemesi başlatılamadı.'
 }
-el('audition').onclick = () => {
-  if (current.triad) listen(current.triad.map(pitch=>({pitch,start:0,duration:1.4}))).catch(audioError)
+
+function finishScore(session) {
+  if (current !== session) return
+  session.playing = false
+  session.marker = null
+  el('play').textContent = 'Notaları dinle'
+  el('next').disabled = session.index === session.pages.length-1
+  el('prev').disabled = !session.index
+  el('symbols').querySelector('[aria-current]')?.removeAttribute('aria-current')
+  el('tracking').textContent = session.preview?.markers.length ? 'Akor takibi hazır' : ''
 }
 el('play').onclick = () => {
-  if (current.playing) return stop()
   const session = current
+  if (session.playing) return stopAll()
+  stop('audition')
   session.playing = true
+  el('marker').hidden = true
+  el('symbols').querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false')
+  el('next').disabled = el('prev').disabled = true
   el('play').textContent = 'Durdur'
-  listen(session.preview,()=>{
-    session.playing = false
-    el('play').textContent = 'Notaları dinle'
-  }).catch(audioError)
+  el('message').textContent = ''
+  playScore(session.preview,marker=>follow(session,marker),()=>finishScore(session))
+    .catch(()=>{ finishScore(session); audioError(session) })
 }
 read()

@@ -37,7 +37,7 @@ canvas{display:block;width:100%;height:auto}
 .grid{display:grid;grid-template-columns:1.08fr 1fr;gap:17px;margin-top:17px}
 .panel{padding:21px 23px;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
 .sectiontitle{width:100%}
-.panel .actions,#audition{margin-top:auto}
+.panel .actions,#tracking{margin-top:auto}
 .actions{flex-wrap:wrap}
 #symbols{display:flex;gap:9px;flex-wrap:wrap;max-height:210px;overflow:auto;width:100%;padding:6px;margin:-6px}
 #symbols:empty{display:none}
@@ -64,7 +64,15 @@ footer{margin:14px 0 25px;flex-wrap:wrap;font-size:13px}
   .panel .actions{width:100%}
   button{padding:8px 12px}
   #stage{padding:0;overflow:auto}
-  #sheet{min-width:480px}
+  #sheet{min-width:0}
   footer{gap:6px}
 }
 @media(max-width:370px){.local svg{display:none}.brand{max-width:58%}}
+
+#hits{position:absolute;inset:0}
+#hits button,#hits button:hover:enabled{position:absolute;min-height:0;padding:0;border:0;background:transparent}
+#hits button:before{content:"";position:absolute;inset:-5px}
+#tracking{font-size:14px;font-weight:650;color:var(--green)}
+#tracking:empty{display:none}
+#symbols [aria-current="true"]{border-color:#954609;background:#ffd894}
+.grid.solo{grid-template-columns:1fr}

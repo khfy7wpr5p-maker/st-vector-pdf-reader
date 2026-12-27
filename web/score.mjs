@@ -1,0 +1,150 @@
+// MusicXML clock in quarter notes. Never schedule a <harmony> as an audible note.
+const EPS = 1e-6
+const keys = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}
+const suffixes = {major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-seventh':'m7',
+  augmented:'aug',diminished:'dim','suspended-fourth':'sus4','suspended-second':'sus2',power:'5'}
+const positive = n => Number.isSafeInteger(n) && n > 0
+const text = (element,path) => element.querySelector(path)?.textContent.trim()
+
+function symbolOf(harmony) {
+  const name = prefix => {
+    const step = text(harmony,prefix+'-step')
+    const alter = text(harmony,prefix+'-alter') ?? '0'
+    if (!Object.hasOwn(keys,step) || !['-1','0','1'].includes(alter)) return null
+    return step + ({'-1':'b','0':'','1':'#'})[alter]
+  }
+  const kind = text(harmony,'kind')
+  if (kind === 'none') return 'N.C.'
+  const root = name('root')
+  const bass = harmony.querySelector('bass') ? name('bass') : ''
+  const suffix = Object.hasOwn(suffixes,kind) ? suffixes[kind] : harmony.querySelector('kind')?.getAttribute('text')
+  if (!root || bass === null || suffix == null || harmony.querySelector('degree')) return null
+  return root + suffix + (bass ? '/'+bass : '')
+}
+
+function readBar(measure) {
+  const row = []
+  for (const el of measure.children) {
+    const op = el.localName
+    if (op === 'attributes' && el.querySelector('divisions')) {
+      row.push({op:'divisions',value:Number(text(el,'divisions'))})
+    } else if (op === 'harmony') {
+      row.push({op,symbol:symbolOf(el),offset:Number(text(el,'offset') ?? '0')})
+    } else if (op === 'note') {
+      if (el.querySelector('grace')) continue
+      const octave = text(el,'octave')
+      const pitch = /^[0-9]$/.test(octave) ? 12*(Number(octave)+1)+keys[text(el,'step')]+Number(text(el,'alter') ?? '0') : NaN
+      row.push({op,pitch:el.querySelector('rest') ? null : pitch,
+        duration:Number(text(el,'duration')),chord:!!el.querySelector('chord'),
+        voice:text(el,'voice') ?? '1',staff:text(el,'staff') ?? '1',
+        tieStart:!!el.querySelector('tie[type="start"]'),tieStop:!!el.querySelector('tie[type="stop"]')})
+    } else if (op === 'forward' || op === 'backup') {
+      row.push({op,duration:Number(text(el,'duration'))})
+    }
+  }
+  return row
+}
+
+function placeNote(item,start,duration,part,events) {
+  if (item.pitch === null) return true
+  if (!Number.isInteger(item.pitch) || item.pitch < 0 || item.pitch > 127) return false
+  const id = [item.staff,item.voice,item.pitch].join('/')
+  let event = part.ties.get(id)
+  if (item.tieStop) {
+    if (!event || Math.abs(event.start + event.duration - start) > EPS) return false
+    event.duration += duration
+    part.ties.delete(id)
+  } else {
+    if (event) return false
+    event = {pitch:item.pitch,start,duration}
+    events.push(event)
+  }
+  if (item.tieStart) part.ties.set(id,event)
+  return true
+}
+
+function timeBar(row,part,out,measure) {
+  let cursor = 0, previous = null, length = 0, written = false
+  for (const item of row) {
+    if (item.op === 'divisions') {
+      if (!positive(item.value)) return null
+      part.divisions = item.value
+      continue
+    }
+    if (!part.divisions) return null
+    if (item.op === 'harmony') {
+      const local = cursor + item.offset / part.divisions
+      if (!Number.isFinite(local) || local < -EPS) return null
+      out.markers.push({measure,start:out.end+local,symbol:item.symbol})
+      continue
+    }
+    if (!positive(item.duration)) return null
+    const lengthQ = item.duration / part.divisions
+    if (item.op === 'note') {
+      const at = item.chord ? previous : cursor
+      if (at == null || !placeNote(item,out.end+at,lengthQ,part,out.events)) return null
+      written = true
+      length = Math.max(length,at+lengthQ)
+      previous = at
+      if (!item.chord) cursor += lengthQ
+    } else {
+      previous = null
+      cursor += item.op === 'backup' ? -lengthQ : lengthQ
+      if (cursor < -EPS) return null
+    }
+    length = Math.max(cursor,length)
+  }
+  if (!written) out.gaps.push(measure)
+  return length
+}
+
+export function timeline(parts) {
+  if (!parts.length || parts.some(part=>part.length !== parts[0].length)) return null
+  const clock = parts.map(()=>({divisions:null,ties:new Map()}))
+  const out = {events:[],markers:[],gaps:[],end:0}
+  for (let i=0; i<parts[0].length; i++) {
+    const lengths = parts.map((part,p) => timeBar(part[i],clock[p],out,i+1))
+    if (lengths.some(n=>n === null || Math.abs(n-lengths[0]) > EPS)) return null
+    out.end += lengths[0]
+    if (out.end > 1800 || out.events.length > 20000) return null
+  }
+  if (!out.events.length || clock.some(part=>part.ties.size)) return null
+  out.events.sort((a,b)=>a.start-b.start)
+  out.markers.sort((a,b)=>a.start-b.start)
+  return out
+}
+
+export function compareEvidence(pages,markers,gaps) {
+  const warnings = [...new Set(gaps)].map(n=>'Ölçü '+n+' için nota veya açık sus işareti bulunamadı.')
+  const printed = pages.flatMap(p=>p.chords)
+  if (printed.length !== markers.length || printed.some((c,i)=>c.review || !c.symbol || c.symbol !== markers[i].symbol)) {
+    warnings.push('Yazılı akorlar ile MusicXML uyuşmuyor. Akorların sırasını ve yazımını kontrol edin.')
+  }
+  return warnings
+}
+
+export function inspectScore(result,pages) {
+  if (!result.xml) return result
+  const doc = new DOMParser().parseFromString(result.xml,'application/xml')
+  const parts = [...doc.querySelectorAll('score-partwise > part')].map(part =>
+    [...part.querySelectorAll('measure')].map(readBar))
+  const score = doc.querySelector('transpose, octave-shift, unpitched') ? null : timeline(parts)
+  const {notes,bars} = result
+  if (!score || score.markers.some(m=>m.start >= score.end)) {
+    return {state:'review',notes,bars,notices:['Nota zamanlaması veya ses yüksekliği desteklenmiyor.']}
+  }
+  const notices = compareEvidence(pages,score.markers,score.gaps)
+  if (notices.length) {
+    return {state:'review',notes,bars,notices,
+      score:score.gaps.length ? null : {...score,markers:[]}}
+  }
+  // A visual match is only used after the full sequence of symbols agrees.
+  const printed = pages.flatMap(p=>p.chords)
+  score.markers.forEach((marker,i)=>{
+    marker.page = printed[i].page
+    marker.box = printed[i].box
+    printed[i].measure = marker.measure
+    printed[i].quarter = marker.start
+  })
+  return {...result,score}
+}

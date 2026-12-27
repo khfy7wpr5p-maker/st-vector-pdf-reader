@@ -10,6 +10,7 @@ if (process.argv.includes('--with-engine')) await access(source)
 await rm('dist',{recursive:true,force:true})
 await cp('web','dist',{recursive:true})
 await cp(join(lib,'standard_fonts'),'dist/fonts',{recursive:true})
+await cp(join(lib,'wasm'),'dist/wasm',{recursive:true})
 for (const file of ['pdf.mjs','pdf.worker.mjs']) {
   await copyFile(join(lib,'build',file),'dist/'+file)
 }

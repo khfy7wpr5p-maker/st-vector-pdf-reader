@@ -61,3 +61,14 @@ test('skip unusable coordinates and clamp boxes at the page edge', () => {
   assert.equal(chords.length, 1)
   assert.equal(chords[0].box.w, 5)
 })
+
+test('a text layer over a scan cannot authorize chord audition',()=>{
+  assert.ok(page([word('Am E Dm')],0,1).chords.every(c=>c.review))
+})
+
+test('split slash bass is recovered and off-page tokens have no clickable area',()=>{
+  const {chords}=page([word('Am',20), word('/',36),word('E',44),word('Dm',155)])
+  assert.deepEqual(chords.map(c=>c.symbol),['Am/E','Dm'])
+  const cropped=page([word('Am E Dm',-28)])
+  assert.ok(cropped.chords.every(c=>c.box.w>0 && c.box.h>0))
+})

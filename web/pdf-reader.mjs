@@ -23,13 +23,14 @@ async function inspect(page) {
     if (a <= 0 || Math.abs(b) > .1 * a) continue
     words.push({text:item.str,x,y,w:item.width * view.userUnit,h:Math.hypot(c,d)})
   }
-  const {fnArray} = await page.getOperatorList()
-  let paths = 0, images = 0
-  for (const op of fnArray) {
+  const {fnArray,argsArray} = await page.getOperatorList()
+  let paths = 0, images = 0, hiddenText = false
+  for (const [i,op] of fnArray.entries()) {
+    if (op === OPS.setTextRenderingMode && (argsArray[i][0] & 3) === 3) hiddenText = true
     if (op === OPS.constructPath) paths++
     if (imageOps.has(op)) images++
   }
-  return analysePage({words,paths,images,width:view.width,height:view.height,number:page.pageNumber})
+  return analysePage({words,paths,images,hiddenText,width:view.width,height:view.height,number:page.pageNumber})
 }
 
 export async function openPdf(bytes,signal,progress) {
@@ -37,6 +38,7 @@ export async function openPdf(bytes,signal,progress) {
       new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-')
     throw new Error('En fazla 12 MB boyutunda, geçerli bir PDF seçin.')
   const task = getDocument({data:bytes.slice(),isEvalSupported:false,stopAtErrors:true,
+    wasmUrl:new URL('./wasm/',import.meta.url).href,
     standardFontDataUrl:new URL('./fonts/',import.meta.url).href,useSystemFonts:false,
     maxImageSize:16_000_000,canvasMaxAreaInBytes:32_000_000})
   const destroy = () => { task.destroy().catch(()=>{}) }

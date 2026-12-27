@@ -20,8 +20,14 @@ try {
     const page = await browser.newPage({viewport:{width,height:850}})
     const failures = []
     page.on('console',message=>{if (message.type()==='error') console.log('Browser:',message.text().slice(0,240))})
-    page.on('pageerror',err=>console.error(err.message))
+    page.on('console',msg=>{if(msg.text().startsWith('CSP ')) failures.push(msg.text())})
     await page.addInitScript(()=>{
+      window.tones = []
+      const start = OscillatorNode.prototype.start
+      OscillatorNode.prototype.start = function(when) {
+        window.tones.push([this.frequency.value,when])
+        return start.call(this,when)
+      }
       document.addEventListener('securitypolicyviolation', e=>console.error('CSP',e.violatedDirective,e.blockedURI))
     })
     page.on('pageerror',err => failures.push(err.message))
@@ -39,8 +45,9 @@ try {
     await page.locator('#symbols button').nth(1).click()
     assert.equal(await page.locator('#symbols button[aria-pressed="true"] strong').textContent(),'E')
     await page.locator('#marker').waitFor()
-    assert.equal(await page.getByRole('button',{name:'Akoru dinle'}).isEnabled(),true)
-    await page.getByRole('button',{name:'Akoru dinle'}).click()
+    const tones = () => page.evaluate(()=>window.tones)
+    await page.waitForFunction(()=>window.tones.length === 3)
+    assert.equal((await tones()).length,3)
     const [x,y] = await page.evaluate(()=>{
       const b = document.querySelector('#marker').getBoundingClientRect()
       const c = document.querySelector('canvas').getBoundingClientRect()
@@ -54,6 +61,23 @@ try {
     if (installed) {
       await page.locator('#play').click()
       assert.equal(await page.locator('#play').textContent(),'Durdur')
+      const waitForChord = (name) => page.waitForFunction(
+        expected=>document.querySelector('#symbols button[aria-current=true] strong')?.textContent===expected,
+        name, {timeout:6200})
+      await waitForChord('Am')
+      assert.equal((await tones()).length,4) // one note, no automated chord
+      await page.locator('#hits button').nth(2).click()
+      await page.waitForFunction(()=>window.tones.length === 7)
+      await waitForChord('Am')
+      assert.equal(await page.locator('#play').textContent(),'Durdur')
+      await waitForChord('E')
+      assert.equal((await tones()).length,8)
+      if (process.env.SCREEN_DIR) await page.screenshot({path:process.env.SCREEN_DIR+'/reader-'+width+'.png',fullPage:true})
+      await waitForChord('Dm')
+      const played = await tones()
+      assert.equal(played.length,9)
+      assert.ok(Math.abs(played[7][1]-played[3][1]-4)<0.05)
+      assert.ok(Math.abs(played[8][1]-played[3][1]-8)<0.05)
       await page.locator('#play').click()
       assert.equal(await page.locator('#play').textContent(),'Notaları dinle')
       const download = page.waitForEvent('download')
@@ -72,7 +96,37 @@ try {
     assert.ok(!('xml' in json.engine))
     await transfer.delete()
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
-    if (process.env.SCREEN_DIR) await page.screenshot({path:process.env.SCREEN_DIR+'/reader-'+width+'.png',fullPage:true})
+    if (installed) {
+      assert.deepEqual(json.pages[0].chords.map(c=>c.quarter),[0,4,8])
+      const loadPdf = async (bytes,state) => {
+        await input.setInputFiles({name:'example.pdf',mimeType:'application/pdf',buffer:Buffer.from(bytes)})
+        await page.locator('#engine[data-state="'+state+'"]').waitFor({timeout:6000})
+      }
+      await loadPdf(examplePdf({symbols:['','','']}),'ready')
+      assert.deepEqual(await labels(),[])
+      assert.equal(await page.locator('#symbols').isVisible(),false)
+      await page.locator('#play').click()
+      await page.waitForFunction(()=>window.tones.length === 10)
+      await page.locator('#play').click()
+      await loadPdf(examplePdf({symbols:['Am','e','dm']}),'review')
+      assert.ok(await page.locator('#xml').isDisabled())
+      await page.locator('#symbols button').nth(1).click()
+      assert.equal((await tones()).length,10)
+      const gap = new TextDecoder().decode(examplePdf()).replace('290 90 Td (W)','290 90 Td (Z)')
+      await loadPdf(new TextEncoder().encode(gap),'review')
+      assert.ok(await page.locator('#play').isDisabled())
+      assert.ok(await page.locator('#xml').isDisabled())
+      assert.match(await page.locator('#problems').textContent(),/Ölçü 2/)
+      let resume
+      const wait = new Promise(resolve=>{resume=resolve})
+      const delay = page.waitForRequest('**/reader.wasm')
+      await page.route('**/reader.wasm', async route=>{ await wait; await route.continue().catch(()=>{}) })
+      await page.locator('#demo').click()
+      await delay
+      await loadPdf(examplePdf({scan:true}),'omr')
+      resume()
+      await page.unroute('**/reader.wasm')
+    }
     await input.setInputFiles({name:'scan.pdf',mimeType:'application/pdf',buffer:Buffer.from(examplePdf({scan:true}))})
     await page.locator('#engine[data-state="omr"]').waitFor({timeout:5000})
     assert.deepEqual(await labels(),[])
