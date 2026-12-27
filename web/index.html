@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+  <title>ST Vector PDF Reader · Nota inceleme</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="icon" href="data:,">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#124e47"/><g stroke="#9fcec1" stroke-width="1.1"><path d="M7 13h26M7 18h26M7 23h26M7 28h26"/></g><path d="M24 9v15" stroke="#ffe1a3" stroke-width="2.5"/><ellipse cx="19" cy="25" rx="6.5" ry="4.5" transform="rotate(-24 19 25)" fill="#ffe1a3"/></svg>
+      ST Vector PDF Reader
+    </div>
+    <span class="local"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6c0 4 4 8 9 10 5-2 9-6 9-10V6ZM8 12l3 3 5-6"/></svg>Cihazda çalışır</span>
+  </div></header>
+  <main class="wrap" id="reader" data-status="idle">
+    <div class="heading">
+      <div><h1>Nota inceleme</h1><p>PDF’niz bu cihazda kalır. En fazla 12 MB ve 32 sayfa.</p></div>
+      <div class="actions">
+        <button id="demo">Örneği aç</button>
+        <input type="file" id="file" accept=".pdf,application/pdf" hidden>
+        <button class="primary" id="open"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h7l2 3h9v12H3V8Zm9 3v6m-3-3h6"/></svg>PDF seç</button>
+      </div>
+    </div>
+    <p id="message" role="status"></p>
+    <div id="work" hidden>
+      <section class="paper" aria-labelledby="document">
+        <div class="toolbar">
+          <div class="docline"><h2 id="document"></h2><span class="tag" id="kind"></span></div>
+          <div class="pager">
+            <button id="prev" aria-label="Önceki sayfa">‹</button>
+            <span id="number"></span>
+            <button id="next" aria-label="Sonraki sayfa">›</button>
+          </div>
+        </div>
+        <div id="stage"><div id="sheet"><div id="canvasSlot"></div><div aria-hidden="true" id="marker" hidden></div></div></div>
+      </section>
+      <div class="grid">
+        <section class="panel" aria-labelledby="printed">
+          <div class="sectiontitle"><h2 id="printed">Yazılı akorlar</h2><span class="count" id="count"></span></div>
+          <div id="symbols" role="group" aria-label="Bu sayfadaki akor adayları"></div>
+          <p id="hint" aria-live="polite"></p>
+          <button id="audition" disabled>Akoru dinle</button>
+        </section>
+        <section class="panel" aria-labelledby="conversion">
+          <div class="sectiontitle"><h2 id="conversion">Nota okuma</h2><span id="engine"></span></div>
+          <p id="summary"></p>
+          <ul id="problems" hidden></ul>
+          <div class="actions"><button id="play" class="primary" disabled>Notaları dinle</button>
+          <button id="xml" disabled>MusicXML indir</button></div>
+        </section>
+      </div>
+      <footer><span>Önizleme · Dörtlük = 60 BPM · Öğretmen kontrolü gerekir.</span><button id="report" disabled>Raporu indir</button></footer>
+    </div>
+  </main>
+</body>
+</html>
