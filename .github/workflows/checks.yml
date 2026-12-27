@@ -1,0 +1,35 @@
+name: Reader checks
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: reader-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo test --manifest-path engine/Cargo.toml
+      - run: cargo build --manifest-path engine/Cargo.toml --release --locked --target wasm32-unknown-unknown
+      - run: node tests/wasm.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: engine-build
+          path: |
+            engine/Cargo.lock
+            engine/target/wasm32-unknown-unknown/release/vpr.wasm
+          retention-days: 3

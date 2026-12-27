@@ -1,0 +1,41 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { engineDecision, chooseRoute } from '../web/engine.mjs'
+
+const reading = {notes:3,bars:1,unread:[],notices:[], musicxml:'<score-partwise/>'}
+
+test('do not invoke the vector engine on a scan or a text-only page', () => {
+  const route = (...kinds) => chooseRoute(kinds.map(kind=>({kind})))
+  assert.equal(route('scan'), 'omr')
+  assert.equal(route('vector','scan'), 'review')
+  assert.equal(route('vector','mixed'), 'review')
+  assert.equal(route('text'), 'text')
+  assert.equal(route('unknown'), 'review')
+  assert.equal(route('vector','vector'), 'copyist')
+  assert.equal(route(), 'review')
+})
+
+test('unread measures are review cases, never approved silent measures', () => {
+  const problem = {bar:5, staff:'V1', why:'duration', place:{page:1}}
+  const result = engineDecision({...reading,unread:[problem]}, () => true)
+  assert.equal(result.state,'review')
+  assert.equal(result.unread[0].bar,5)
+  assert.ok(!result.xml)
+})
+
+test('reject malformed or empty results, preserve exact MusicXML only after validation', () => {
+  for (const bad of [null, {}, {...reading,notes:0}, {...reading,bars:-1},
+    {...reading,unread:null}, {...reading,notices:undefined}, {...reading,musicxml:''}]) {
+    assert.equal(engineDecision(bad,()=>true).state,'rejected')
+  }
+  assert.equal(engineDecision(reading,()=>false).state,'rejected')
+  const approved = engineDecision(reading,()=>true)
+  assert.equal(approved.state,'ready')
+  assert.equal(approved.xml,reading.musicxml)
+})
+
+test('a warning cannot silently turn into a complete score', () => {
+  const result = engineDecision({...reading, notices:['lost staff']},()=>true)
+  assert.equal(result.state,'review')
+  assert.ok(!result.xml)
+})

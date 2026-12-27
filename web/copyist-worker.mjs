@@ -1,0 +1,25 @@
+self.onmessage = async ({data: bytes}) => {
+  try {
+    const response = await fetch('./reader.wasm')
+    if (!response.ok) {
+      self.postMessage({state:response.status === 404 ? 'missing' : 'error'})
+      return
+    }
+    const {instance} = await WebAssembly.instantiate(await response.arrayBuffer())
+    const engine = instance.exports
+    const input = engine.prepare(bytes.length)
+    if (!input) throw new Error('size')
+    new Uint8Array(engine.memory.buffer, input, bytes.length).set(bytes)
+    const size = engine.read_score()
+    if (!size) {
+      self.postMessage({state:'rejected'})
+      return
+    }
+    // The conversion can grow the memory, so always get a fresh view.
+    const output = engine.output()
+    const data = new Uint8Array(engine.memory.buffer, output, size)
+    self.postMessage({reading:JSON.parse(new TextDecoder().decode(data))})
+  } catch {
+    self.postMessage({state:'error'})
+  }
+}

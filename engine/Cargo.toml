@@ -1,0 +1,17 @@
+[package]
+name = "vpr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fm-vector = { git = "https://github.com/fermata-music/copyist", rev = "8bac1eed9af40f34ad83620416a8b6e4ab33a801" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+panic = "abort"
+strip = true
