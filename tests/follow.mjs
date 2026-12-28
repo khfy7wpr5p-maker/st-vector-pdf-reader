@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import {studyPdf} from './score-pdf.mjs'
+
+// A real PDF.js render can finish after a later note, stop, or new document.
+// Delay only delivery of the finished canvas, without modifying the audio clock.
+export async function holdCanvas(page) {
+  await page.route('**/real-reader.mjs',route=>route.fulfill({
+    path:'dist/pdf-reader.mjs',contentType:'text/javascript',
+  }))
+  await page.route('**/pdf-reader.mjs',route=>route.fulfill({
+    contentType:'text/javascript',
+    body:`
+      export * from './real-reader.mjs'
+      import {render as paint} from './real-reader.mjs'
+      export async function render(pdf,n,canvas,signal) {
+        await paint(pdf,n,canvas,signal)
+        if (window.holdPage===n) {
+          await new Promise(done=>{ window.releasePage=done })
+          window.releasePage=null
+        }
+      }`,
+  }))
+}
+
+export async function checkHeads(page,measure,centers) {
+  await page.waitForFunction(([n,count])=>
+    document.querySelector('#measure')?.textContent==='Ölçü '+n &&
+    document.querySelectorAll('#noteOverlay .note-head').length===count,
+    [measure,centers.length],{timeout:2400})
+  const actual=await page.evaluate(()=>{
+    const canvas=document.querySelector('canvas').getBoundingClientRect()
+    return Array.from(document.querySelectorAll('#noteOverlay .note-head'),node=>{
+      const b=node.getBoundingClientRect()
+      return [(b.x+b.width/2-canvas.x)*600/canvas.width,(b.y+b.height/2-canvas.y)*230/canvas.height]
+    }).sort((a,b)=>a[1]-b[1])
+  })
+  for(const [i,expected] of centers.entries())
+    assert.ok(expected.every((v,j)=>Math.abs(v-actual[i][j])<1),JSON.stringify({expected,actual}))
+}
+
+export async function checkFollowing(page,width,loadPdf) {
+  const delayed=width===390
+  const turn=async n=>page.evaluate(n=>{window.holdPage=n},n)
+  const release=()=>page.evaluate(()=>{window.holdPage=null;window.releasePage()})
+  const play=page.locator('#play')
+  const overlay=page.locator('#noteOverlay > *')
+  const number=()=>page.locator('#number').textContent()
+  const stacked=[[142.8,105],[142.8,125]]
+  const before=await page.evaluate(()=>window.tones.length)
+  const options=delayed ? {transform:'0 1 -1 0 230 0',box:'/MediaBox [0 0 230 600] /Rotate 90'}
+    : {transform:'1 0 0 1 10 10',box:'/MediaBox [0 0 620 250] /CropBox [10 10 610 240]'}
+  await loadPdf(studyPdf({pages:2,stack:true,...options}),'ready')
+  assert.equal(await number(),'1 / 2')
+  assert.match(await page.locator('#summary').textContent(),/6 ölçü ve 8 nota/)
+  assert.equal(await page.locator('#symbols').isVisible(),false)
+  if (delayed) await turn(2)
+  await play.click()
+  await checkHeads(page,1,stacked)
+  assert.ok(await page.locator('#next').isDisabled())
+  if (process.env.SCREEN_DIR) await page.screenshot({path:process.env.SCREEN_DIR+'/notes-'+width+'.png',fullPage:true})
+  await page.waitForFunction(()=>document.querySelector('#number').textContent==='2 / 2' ||
+    window.releasePage,null,{timeout:16500})
+  if (delayed) {
+    assert.equal(await number(),'1 / 2')
+    assert.equal(await overlay.count(),0)
+    await page.waitForFunction(n=>window.tones.length===n,before+7,{timeout:6000})
+    await page.waitForFunction(()=>document.querySelector('#measure').textContent==='Ölçü 5')
+    assert.equal(await overlay.count(),0)
+    await release()
+    await checkHeads(page,5,[[298.8,140]])
+  } else await checkHeads(page,4,stacked)
+  assert.equal(await number(),'2 / 2')
+  const played=await page.evaluate(n=>window.tones.slice(n),before)
+  assert.equal(played.length,delayed ? 7 : 6)
+  assert.ok(Math.abs(played[4][1]-played[0][1]-12)<.05)
+  assert.equal(played[4][1],played[5][1])
+  await play.click()
+  assert.equal(await overlay.count(),0)
+  assert.ok(await page.locator('#measure').isHidden())
+  if (delayed) {
+    await turn(1)
+    await play.click()
+    await page.waitForFunction(()=>window.releasePage,null,{timeout:3000})
+    await play.click()
+    await release()
+    await page.waitForFunction(()=>!window.releasePage)
+    assert.equal(await number(),'2 / 2')
+    assert.equal(await overlay.count(),0)
+  }
+  await play.click()
+  await checkHeads(page,1,stacked)
+  assert.equal(await number(),'1 / 2')
+  await loadPdf(studyPdf(),'ready')
+  assert.equal(await overlay.count(),0)
+  assert.equal(await play.textContent(),'Notaları dinle')
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+}

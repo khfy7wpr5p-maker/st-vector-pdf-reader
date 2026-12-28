@@ -41,7 +41,11 @@ export function convert(bytes, signal) {
     worker.onerror = () => finish({state:'error'})
     worker.onmessage = ({data}) => {
       if (data.state) finish({state:data.state})
-      else finish(engineDecision(data.reading))
+      else {
+        const decision = engineDecision(data.reading)
+        if (decision.state === 'ready' && data.layout) decision.layout = data.layout
+        finish(decision)
+      }
     }
     worker.postMessage(bytes, [bytes.buffer])
   })

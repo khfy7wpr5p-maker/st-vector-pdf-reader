@@ -76,3 +76,10 @@ footer{margin:14px 0 25px;flex-wrap:wrap;font-size:13px}
 #tracking:empty{display:none}
 #symbols [aria-current="true"]{border-color:#954609;background:#ffd894}
 .grid.solo{grid-template-columns:1fr}
+
+#measure{background:var(--green);color:white;font-variant-numeric:tabular-nums}
+#noteOverlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.note-head,.bar-frame{position:absolute;border:2px solid #007963;box-shadow:0 0 0 1px #ffffffd9;background:#00b88c24}
+.note-head{border-radius:50%;transform:translate(-50%,-50%);min-width:11px;aspect-ratio:1}
+.bar-frame{border-radius:4px;outline:2px solid #007963;outline-offset:3px;border:0;background:#00b88c12}
+@media(forced-colors:active){.note-head,.bar-frame{border:2px solid Highlight}}

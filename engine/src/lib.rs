@@ -21,21 +21,39 @@ pub extern "C" fn prepare(len: usize) -> *mut u8 {
     })
 }
 
+// Geometry is optional. Keep the previous response shape if that alone fits.
+fn bounded_json(review: String, reading: impl FnOnce() -> String, limit: usize) -> Option<String> {
+    if review.len() <= limit {
+        return Some(review);
+    }
+    drop(review);
+    let basic = reading();
+    (basic.len() <= limit).then_some(basic)
+}
+
 #[no_mangle]
 pub extern "C" fn read_score() -> usize {
     BUFFER.with(|slot| {
         let mut buf = slot.borrow_mut();
         let result = if buf.starts_with(b"%PDF-") {
-            fm_vector::read_pdf_leaving(&buf, 1.0)
-                .ok()
-                .map(|r| fm_vector::reading_json(&r))
+            fm_vector::read_pdf_review(&buf).ok().and_then(|mut review| {
+                // One pass for both the musical reading and the source coordinates.
+                // Keep doubts but leave editing alternatives out of the bounded reply.
+                review.latent.clear();
+                for question in &mut review.questions {
+                    question.choices.clear();
+                    question.draft.clear();
+                }
+                bounded_json(
+                    review.to_json(),
+                    || fm_vector::reading_json(&review.reading),
+                    OUTPUT_LIMIT,
+                )
+            })
         } else {
             None
         };
-        *buf = result
-            .filter(|s| s.len() <= OUTPUT_LIMIT)
-            .unwrap_or_default()
-            .into_bytes();
+        *buf = result.unwrap_or_default().into_bytes();
         buf.len()
     })
 }
@@ -48,6 +66,13 @@ pub extern "C" fn output() -> *const u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_never_displaces_a_reading_that_fits() {
+        assert_eq!(bounded_json("abc".into(), || panic!(), 3).as_deref(), Some("abc"));
+        assert_eq!(bounded_json("abcd".into(), || "abc".into(), 3).as_deref(), Some("abc"));
+        assert_eq!(bounded_json("abç".into(), || "abç".into(), 3), None);
+    }
 
     #[test]
     fn reject_invalid_sizes_and_truncated_pdf() {

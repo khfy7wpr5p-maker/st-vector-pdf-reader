@@ -18,7 +18,11 @@ self.onmessage = async ({data: bytes}) => {
     // The conversion can grow the memory, so always get a fresh view.
     const output = engine.output()
     const data = new Uint8Array(engine.memory.buffer, output, size)
-    self.postMessage({reading:JSON.parse(new TextDecoder().decode(data))})
+    const result = JSON.parse(new TextDecoder().decode(data))
+    // An older engine can still play the score without drawing guesses.
+    if (!result.reading) return self.postMessage({reading:result})
+    const {reading,pages,bars,marks,questions} = result
+    self.postMessage({reading,layout:{pages,bars,marks,questions}})
   } catch {
     self.postMessage({state:'error'})
   }
