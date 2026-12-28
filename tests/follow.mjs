@@ -14,6 +14,10 @@ export async function holdCanvas(page) {
       import {render as paint} from './real-reader.mjs'
       export async function render(pdf,n,canvas,signal) {
         await paint(pdf,n,canvas,signal)
+        if (window.failOnce===n) {
+          window.failOnce=null
+          throw new Error('Interrupted page render')
+        }
         if (window.holdPage===n) {
           await new Promise(done=>{ window.releasePage=done })
           window.releasePage=null
@@ -77,14 +81,19 @@ export async function checkFollowing(page,width,loadPdf) {
   await play.click()
   assert.equal(await overlay.count(),0)
   assert.ok(await page.locator('#measure').isHidden())
+  await page.waitForFunction(()=>document.querySelector('#number').textContent==='1 / 2',null,{timeout:3000})
   if (delayed) {
+    await page.locator('#next').click()
+    await page.waitForFunction(()=>document.querySelector('#number').textContent==='2 / 2')
     await turn(1)
     await play.click()
     await page.waitForFunction(()=>window.releasePage,null,{timeout:3000})
+    await page.evaluate(()=>{window.holdPage=null})
     await play.click()
+    await page.waitForFunction(()=>document.querySelector('#number').textContent==='1 / 2',null,{timeout:3000})
     await release()
     await page.waitForFunction(()=>!window.releasePage)
-    assert.equal(await number(),'2 / 2')
+    assert.equal(await number(),'1 / 2')
     assert.equal(await overlay.count(),0)
   }
   await play.click()

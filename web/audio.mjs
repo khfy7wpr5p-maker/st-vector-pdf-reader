@@ -1,27 +1,36 @@
-// Independent channels share one user-activated audio clock. Harmony is never queued by the score.
-let audio
-const active = new Map()
+// The melody and a requested chord share a clock, but only one can sound.
+let audio, active
 
-export function stop(channel) {
-  const previous = active.get(channel)
-  if (!previous) return
-  active.delete(channel)
-  clearInterval(previous.timer)
-  previous.group.disconnect()
-  for (const source of previous.sources) source.stop()
-  previous.onEnd()
+export function stopAll() {
+  const session = active
+  if (!session) return
+  active = null
+  clearInterval(session.timer)
+  session.group.disconnect()
+  // The scheduling window can include notes which have not started yet.
+  for (const source of session.sources) source.stop()
 }
-export function stopAll() { stop('score'); stop('audition') }
 
-function schedule(session, event, when) {
+export function pauseScore() {
+  if (active?.channel !== 'score') return null
+  const {from,zero,end} = active
+  const time = zero == null ? from : Math.max(from,audio.currentTime-zero)
+  stopAll()
+  return time < end ? time : null
+}
+
+function schedule(session,event) {
+  const when = session.zero + event.start
+  const end = when + event.duration
+  const start = Math.max(when,session.ready,audio.currentTime)
+  if (end <= start) return
   const tone = audio.createOscillator()
   const gain = audio.createGain()
-  const end = when + event.duration
-  if (end <= audio.currentTime) return
-  const start = Math.max(when,audio.currentTime)
   tone.frequency.value = 440 * 2 ** ((event.pitch-69)/12)
+  // Restore the remaining envelope of a held note instead of a full attack.
+  const peak = .065 * (.0001/.065) ** ((start-when)/event.duration)
   gain.gain.setValueAtTime(0,start)
-  gain.gain.linearRampToValueAtTime(.065,start+Math.min(.016,(end-start)/4))
+  gain.gain.linearRampToValueAtTime(peak,start+Math.min(.016,(end-start)/4))
   gain.gain.exponentialRampToValueAtTime(.0001,end)
   tone.connect(gain).connect(session.group)
   session.sources.add(tone)
@@ -30,27 +39,32 @@ function schedule(session, event, when) {
   tone.stop(end)
 }
 
-async function begin(channel,score,follow,onEnd) {
-  stop(channel)
+async function begin(channel,score,follow,onEnd,from) {
+  stopAll()
   audio ??= new AudioContext()
-  const session = {group:audio.createGain(),sources:new Set(),onEnd}
-  active.set(channel,session)
+  const session = {channel,from,end:score.end,group:audio.createGain(),sources:new Set()}
+  active = session
   try {
     await audio.resume()
-    if (active.get(channel) !== session) return
+    if (active !== session) return
     session.group.connect(audio.destination)
-    const zero = audio.currentTime + .04
+    session.ready = audio.currentTime + .04
+    session.zero = session.ready - from
     let note = 0, marker = 0, frame = 0
     function tick() {
-      if (active.get(channel) !== session) return
-      const t = audio.currentTime-zero
-      if (t >= score.end) return stop(channel)
+      if (active !== session) return
+      const t = audio.currentTime-session.zero
+      if (t >= score.end) {
+        stopAll()
+        onEnd()
+        return
+      }
       while (score.events[note]?.start <= t+.2) {
         const item = score.events[note++]
-        schedule(session,item,zero+item.start)
+        if (item.start+item.duration>from) schedule(session,item)
       }
-      // The 200 ms scheduling window above is for sound only. Paint what is
-      // playing now, skipping missed intermediate frames on a delayed tick.
+      // Catch up to the saved position once, never paint the lookahead.
+      if (t<from) return
       const last = marker, previous = frame
       while (score.markers[marker]?.start <= t) marker++
       while (score.frames?.[frame]?.start <= t) frame++
@@ -58,16 +72,16 @@ async function begin(channel,score,follow,onEnd) {
         follow(score.markers[marker-1],score.frames?.[frame-1])
     }
     tick()
-    session.timer = setInterval(tick,25)
+    if (active === session) session.timer = setInterval(tick,25)
   } catch (error) {
-    if (active.get(channel) !== session) return
-    stop(channel)
+    if (active !== session) return
+    stopAll()
     throw error
   }
 }
 
-export const playScore = (score,follow,onEnd) => begin('score',score,follow,onEnd)
-export function audition(notes) {
+export const playScore = (score,follow,onEnd,from=0) => begin('score',score,follow,onEnd,from)
+export function audition(notes,onEnd=()=>{}) {
   const events = notes.map(pitch=>({pitch,start:0,duration:1.4}))
-  return begin('audition',{events,markers:[],end:1.4},()=>{},()=>{})
+  return begin('audition',{events,markers:[],end:1.4},null,onEnd,0)
 }

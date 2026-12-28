@@ -2,7 +2,7 @@ import {openPdf, maxSize, render} from './pdf-reader.mjs'
 import {chooseRoute, convert} from './engine.mjs'
 import {chordNotes} from './triad.mjs'
 import {inspectScore} from './score.mjs'
-import {audition,playScore,stop,stopAll} from './audio.mjs'
+import {audition,playScore,pauseScore,stopAll} from './audio.mjs'
 import {drawFrame} from './overlay.mjs'
 import {examplePdf} from './sample.mjs'
 
@@ -26,6 +26,8 @@ function reset() {
   if (current) cancelPaint(current)
   current?.abort.abort()
   current = null
+  resetTransport()
+  el('tracking').textContent = ''
   el('work').hidden = true
   el('marker').hidden = true
   measureLabel()
@@ -50,35 +52,66 @@ function position(node,box,page) {
   })
 }
 
-function selectChord(session,page,index,tap = false) {
+function highlightChord(page,index,playing) {
+  const marker = el('marker')
+  marker.hidden = false
+  position(marker,page.chords[index].box,page)
+  const stage = el('stage')
+  stage.scrollLeft = marker.offsetLeft - stage.clientWidth/2
+  Array.from(el('symbols').children).forEach((node,i)=>{
+    node.setAttribute('aria-pressed',String(i===index))
+    if (i===index && playing) node.setAttribute('aria-current','true')
+    else node.removeAttribute('aria-current')
+  })
+}
+
+function previewHint(session) {
+  return session.preview ? 'Çalarken bir akora dokunursanız notalar duraklar.' :
+    'Akoru dinlemek için adına dokunun.'
+}
+
+function previewNotes(chord) {
+  return chord.review || chord.symbol==='N.C.' ? null : chordNotes(chord.symbol)
+}
+
+function selectChord(session,page,index) {
+  if (session !== current || page !== session.pages[session.index]) return
+  if (session.paint && !session.playing) return
   const chord = page.chords[index]
-  const {box,source,symbol,review} = chord
-  if (symbol==='N.C.') {
-    if (!session.playing) clearChord(session)
-    el('hint').textContent = 'N.C. bu bölümde akor olmadığını belirtir.'
+  const pitches = previewNotes(chord)
+  if (!pitches) {
+    if (!session.playing) {
+      stopAll()
+      clearChord(session)
+      if (session.pausedAt!=null) el('resume').disabled = false
+    }
+    el('hint').textContent = chord.symbol==='N.C.' ? 'N.C. bu bölümde akor olmadığını belirtir.' :
+      chord.review ? '“'+chord.source+'” belirsiz. Akor adını sayfadan doğrulayın.' :
+      'Bu simge için akor önizlemesi yok.'
     return
   }
-  if (!tap || !session.playing) {
-    const marker = el('marker')
-    marker.hidden = false
-    position(marker,box,page)
-    const stage = el('stage')
-    stage.scrollLeft = marker.offsetLeft - stage.clientWidth/2
-    if (session.playing && !session.frame?.page) {
-      const bounds = marker.getBoundingClientRect()
-      if (bounds.top < 0 || bounds.bottom > innerHeight) marker.scrollIntoView({block:'center'})
+  if (session.playing) {
+    const time = pauseScore()
+    if (time==null) finishScore(session)
+    else {
+      cancelPaint(session)
+      session.playing = false
+      session.pausedAt = time
     }
-    Array.from(el('symbols').children).forEach((node,i)=>{
-      node.setAttribute('aria-pressed',String(i===index))
-      if (i===index && session.playing) node.setAttribute('aria-current','true')
-      else node.removeAttribute('aria-current')
-    })
   }
-  const pitches = review ? null : chordNotes(symbol)
-  if (tap && pitches) audition(pitches).catch(()=>audioError(session))
-  el('hint').textContent = review
-    ? '“'+source+'” belirsiz. Akor adını sayfadan doğrulayın.'
-    : (pitches ? 'Akoru ayrıca duymak için adına dokunun.' : 'Bu simge için akor önizlemesi yok.')
+  const paused = session.pausedAt!=null
+  el('play').classList.toggle('primary',!paused)
+  el('resume').hidden = !paused
+  el('resume').disabled = true
+  el('message').textContent = ''
+  el('hint').textContent = paused ? 'Başka bir akor da seçebilirsiniz.' : previewHint(session)
+  highlightChord(page,index,false)
+  el('tracking').textContent = chord.source+' çalıyor.'+(paused ? ' Notalar duraklatıldı.' : '')
+  audition(pitches,()=>{
+    if (current !== session) return
+    el('tracking').textContent = chord.source+' dinlendi.'+(paused ? ' Kaldığınız yerden devam edebilirsiniz.' : '')
+    if (paused) el('resume').disabled = false
+  }).catch(()=>audioError(session))
 }
 
 function clearPointers(session) {
@@ -114,13 +147,14 @@ function paintPlaying(session) {
   const index = page.chords.findIndex(c=>c.box===marker.box)
   if (index < 0) return
   session.selected = marker
-  selectChord(session,page,index)
+  highlightChord(page,index,true)
   const buttons = el('symbols')
+  el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
+  if (buttons.contains(document.activeElement)) return
   const active = buttons.children[index]
   const delta = active.getBoundingClientRect().top-buttons.getBoundingClientRect().top
   if (delta < 0 || delta+active.offsetHeight > buttons.clientHeight)
     buttons.scrollTop += delta - buttons.clientHeight/2
-  el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
 }
 
 function follow(session,marker,frame) {
@@ -149,6 +183,11 @@ function cancelPaint(session) {
 async function show(session, index) {
   const page = session.pages[index]
   if (!page || session.abort.signal.aborted) return
+  if (!session.playing) {
+    stopAll()
+    clearChord(session)
+    el('tracking').textContent = session.tracking ?? ''
+  }
   cancelPaint(session)
   const controller = new AbortController()
   const {signal} = controller
@@ -176,6 +215,9 @@ async function show(session, index) {
   el('prev').disabled = !!session.playing || !index
   el('next').disabled = !!session.playing || index === session.pages.length-1
   el('count').textContent = page.chords.length+' aday'
+  // Restore focus only if the page change is removing the focused button.
+  const controls = el('symbols').children
+  const focused = Array.from(controls).indexOf(document.activeElement)
   el('symbols').replaceChildren()
   el('marker').hidden = true
   el('hits').replaceChildren()
@@ -188,8 +230,10 @@ async function show(session, index) {
     label.textContent = chord.source
     button.append(label)
     if (chord.review) button.append(' ?')
-    button.setAttribute('aria-label', (i+1)+'. '+chord.source+(chord.review ? ', kontrol gerekli' : ''))
-    button.onclick = () => selectChord(session,page,i,true)
+    const action = previewNotes(chord) ? ', dinle' : chord.review ? ', kontrol gerekli' : ', ses yok'
+    button.setAttribute('aria-label', (i+1)+'. '+chord.source+action)
+    button.setAttribute('aria-pressed','false')
+    button.onclick = () => selectChord(session,page,i)
     const hit = document.createElement('button')
     hit.tabIndex = -1
     hit.setAttribute('aria-label',chord.source)
@@ -198,8 +242,12 @@ async function show(session, index) {
     el('hits').append(hit)
     el('symbols').append(button)
   })
+  if (focused>=0) {
+    const replacement = controls[Math.min(focused,controls.length-1)] ?? el('play')
+    replacement.focus({preventScroll:true})
+  }
   if (session.playing) paintPlaying(session)
-  else if (page.chords.length) el('hint').textContent = 'Akoru ayrıca duymak için adına dokunun.'
+  if (page.chords.length) el('hint').textContent = previewHint(session)
 }
 
 function present(session,result) {
@@ -212,6 +260,7 @@ function present(session,result) {
   el('tracking').textContent = session.tracking
   el('symbols').closest('section').hidden = session.pages.every(p=>!p.chords.length)
   el('symbols').closest('.grid').classList.toggle('solo',session.pages.every(p=>!p.chords.length))
+  if (session.pages[session.index].chords.length) el('hint').textContent = previewHint(session)
   session.xml = xml
   session.engine = {state,notes,bars,unread,notices}
   // Copyist can count one onset for several printed notes. Keep the raw
@@ -292,33 +341,68 @@ el('report').onclick = () => {
   download(JSON.stringify({schema:1,ms,pages,engine},null,2),'inceleme.json','application/json')
 }
 function audioError(session) {
-  if (current === session) el('message').textContent = 'Bu cihazda ses önizlemesi başlatılamadı.'
+  if (current !== session) return
+  stopAll()
+  finishScore(session)
+  el('message').textContent = 'Bu cihazda ses önizlemesi başlatılamadı.'
+}
+
+function resetTransport() {
+  el('play').textContent = 'Notaları dinle'
+  el('play').classList.add('primary')
+  el('resume').hidden = el('resume').disabled = true
 }
 
 function finishScore(session) {
   if (current !== session) return
   session.playing = false
+  session.pausedAt = null
   cancelPaint(session)
   session.marker = session.frame = null
+  if (session.failedPage) el('message').textContent = ''
   session.failedPage = null
   clearPointers(session)
   measureLabel()
-  el('play').textContent = 'Notaları dinle'
+  resetTransport()
+  el('play').disabled = !session.preview
   el('next').disabled = session.index === session.pages.length-1
   el('prev').disabled = !session.index
   el('tracking').textContent = session.tracking
+  if (session.pages[session.index].chords.length) el('hint').textContent = previewHint(session)
 }
-el('play').onclick = () => {
-  const session = current
-  if (session.playing) return stopAll()
-  stop('audition')
+
+function startScore(session,from) {
   cancelPaint(session)
+  // A manual resume permits one fresh attempt at a failed page.
+  session.failedPage = null
   session.playing = true
+  session.pausedAt = null
   clearPointers(session)
+  el('resume').hidden = el('resume').disabled = true
   el('next').disabled = el('prev').disabled = true
+  el('play').classList.add('primary')
   el('play').textContent = 'Durdur'
   el('message').textContent = ''
-  playScore(session.preview,(marker,frame)=>follow(session,marker,frame),()=>finishScore(session))
-    .catch(()=>{ finishScore(session); audioError(session) })
+  if (session.pages[session.index].chords.length) el('hint').textContent = previewHint(session)
+  playScore(session.preview,(marker,frame)=>follow(session,marker,frame),()=>finishScore(session),from)
+    .catch(()=>audioError(session))
+}
+
+el('play').onclick = () => {
+  const session = current
+  if (session.playing || session.pausedAt!=null) {
+    stopAll()
+    finishScore(session)
+    if (session.index!==0) show(session,0)
+    return
+  }
+  startScore(session,0)
+}
+el('resume').onclick = () => {
+  const session = current
+  if (session?.pausedAt==null || el('resume').disabled) return
+  const keyboard = document.activeElement===el('resume')
+  startScore(session,session.pausedAt)
+  if (keyboard) el('play').focus({preventScroll:true})
 }
 read()
