@@ -144,6 +144,13 @@ function ordered(a,b) {
   return b.frame[0]>=a.frame[2] && b.frame[1]<a.frame[3] && b.frame[3]>a.frame[1]
 }
 
+export function doubtfulBars(layout) {
+  const questions=layout?.questions===undefined ? [] : layout.questions
+  if (!Array.isArray(questions) || questions.some(q=>!Array.isArray(q?.bars) ||
+      !q.bars.every(id=>typeof id==='string' && id.length))) return null
+  return new Set(questions.flatMap(q=>q.bars))
+}
+
 export function locate(score, layout, pages) {
   if (!layout || !Array.isArray(layout.pages) || layout.pages.length!==pages.length ||
       !Array.isArray(layout.bars) || layout.bars.length!==score.measures.length) return []
@@ -151,9 +158,7 @@ export function locate(score, layout, pages) {
   if (Array.isArray(layout.marks)) {
     for (const mark of layout.marks) if (mark) group(marks,mark.bar,mark)
   }
-  const questions=layout.questions??[]
-  const usable=Array.isArray(questions) && questions.every(q=>Array.isArray(q?.bars))
-  const doubtful=new Set(usable ? questions.flatMap(q=>q.bars) : [])
+  const doubtful=doubtfulBars(layout)
   // Validate both neighbours before publishing either side of a conflict.
   const sources=layout.bars.map(bar=>sourcePage(bar,layout.pages,pages))
   const conflicts=new Set()
@@ -177,7 +182,7 @@ export function locate(score, layout, pages) {
     }
     base.frame=bar.frame
     base.page=page.number
-    const spans=!usable || doubtful.has(bar.bar) ? null : matchHeads(measure,bar,marks.get(bar.bar)??[],page)
+    const spans=!doubtful || doubtful.has(bar.bar) ? null : matchHeads(measure,bar,marks.get(bar.bar)??[],page)
     if (!spans) frames.push({...base,barOnly:true})
     else appendFrames(frames,measure,base,spans)
   }

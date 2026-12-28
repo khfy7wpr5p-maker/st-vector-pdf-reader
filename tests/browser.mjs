@@ -1,4 +1,4 @@
-import {checkChanges,checkEvidence} from './chord-follow.mjs'
+import {checkChanges,checkEvidence,checkChordTurn} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
 import {existsSync} from 'node:fs'
 import {once} from 'node:events'
@@ -131,6 +131,7 @@ try {
       await checkChanges(page,loadPdf)
       if (width===1280) await checkEvidence(page)
       await checkFollowing(page,width,loadPdf)
+      if (width===390) await checkChordTurn(page,loadPdf)
       let resume
       const wait = new Promise(resolve=>{resume=resolve})
       const delay = page.waitForRequest('**/reader.wasm')

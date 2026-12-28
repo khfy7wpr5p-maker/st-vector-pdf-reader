@@ -2,7 +2,7 @@
 // Every test page gets distinct page and content objects (all bytes ASCII).
 import {examplePdf} from '../web/sample.mjs'
 
-export function studyPdf({pages=1, stack=false, changes=false, transform='', box='', symbols=['','','']}={}) {
+export function studyPdf({pages=1, stack=false, changes=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
   const source=new TextDecoder().decode(examplePdf({symbols}))
   const objects=Array.from(source.matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),m=>m[1])
   const template=objects[2]
@@ -17,7 +17,8 @@ export function studyPdf({pages=1, stack=false, changes=false, transform='', box
     kids.push(id+' 0 R')
     objects[id-1]=template.replace('/Contents 4','/Contents '+(id+1))
       .replace('/MediaBox [0 0 600 230]',box||'/MediaBox [0 0 600 230]')
-    objects[id]='<< /Length '+music.length+' >>\nstream\n'+music+'\nendstream'
+    const content=i===1 && omitPageTwoStart ? music.replace('133 158 Td (Am)','133 158 Td ()') : music
+    objects[id]='<< /Length '+content.length+' >>\nstream\n'+content+'\nendstream'
   }
   objects[1]='<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+pages+' >>'
   let bytes='%PDF-1.4\n'

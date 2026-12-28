@@ -1,5 +1,5 @@
 import { locate } from './positions.mjs'
-import { bindHarmony } from './harmony.mjs'
+import { bindHarmony, clearEvidence } from './harmony.mjs'
 export { compareEvidence } from './harmony.mjs'
 
 // MusicXML clock in quarter notes. Never schedule a <harmony> as an audible note.
@@ -12,7 +12,9 @@ const suffixes = {major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-
 const positive = n => Number.isSafeInteger(n) && n > 0
 const text = (element,path) => element.querySelector(path)?.textContent.trim()
 
+const uniqueFields = ['offset','staff','root-step','root-alter','bass-step','bass-alter']
 function symbolOf(harmony) {
+  if (uniqueFields.some(field=>harmony.querySelectorAll(field).length>1)) return null
   if (harmony.querySelectorAll('kind').length!==1 || harmony.querySelectorAll('root').length!==1 ||
       harmony.querySelectorAll('bass').length>1 || harmony.querySelector('degree,numeral,function,inversion')) return null
   const name = prefix => {
@@ -140,7 +142,10 @@ export function timeline(parts, labels = []) {
 }
 
 export function inspectScore(result,pages) {
-  if (!result.xml) return result
+  if (!result.xml) {
+    clearEvidence(pages)
+    return result
+  }
   const doc = new DOMParser().parseFromString(result.xml,'application/xml')
   const rows = [...doc.querySelectorAll('score-partwise > part')].map(part =>
     [...part.querySelectorAll('measure')])
@@ -151,8 +156,11 @@ export function inspectScore(result,pages) {
   const score = doc.querySelector('transpose, octave-shift, unpitched') ? null :
     timeline(rows.map(row=>row.map(readBar)),labels)
   const {notes,bars} = result
-  if (!score) {
-    return {state:'review',notes,bars,notices:['Nota zamanlaması veya ses yüksekliği desteklenmiyor.']}
+  if (!score || score.measures.length!==bars) {
+    clearEvidence(pages)
+    const message = score ? 'Okunan ölçü sayısı MusicXML ile uyuşmuyor.' :
+      'Nota zamanlaması veya ses yüksekliği desteklenmiyor.'
+    return {state:'review',notes,bars,notices:[message]}
   }
   score.frames = locate(score,result.layout,pages)
   const partIds = [...doc.querySelectorAll('score-partwise > part')].map(p=>p.getAttribute('id'))

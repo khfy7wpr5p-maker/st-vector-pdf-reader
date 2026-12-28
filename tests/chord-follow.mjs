@@ -50,6 +50,7 @@ export async function checkEvidence(page) {
         const r=inspectScore({...reading,xml,layout},pages)
         return [r.state,!!r.xml,r.score?.events.length??0,pages[0].chords.map(c=>c.quarter??null)]
       }
+      const truncated=reading.xml.replace(/<measure number="2">[\s\S]*?<\/measure>/,'')
       return [
         inspect(decorate('1.5')),
         inspect(decorate('4')),
@@ -57,14 +58,46 @@ export async function checkEvidence(page) {
         inspect(decorate('oops')),
         inspect(reading.xml.replace(/<harmony[^>]*>.*?<\/harmony>/,'')),
         inspect(reading.xml.replace('minor</kind>','unknown</kind>')),
+        inspect(decorate('0</offset><offset>99')),
+        inspect(reading.xml.replace('</harmony>','<staff>1</staff><staff>2</staff></harmony>')),
+        inspect(reading.xml.replace('</root>','<root-step>G</root-step></root>')),
         inspect(reading.xml.replace('score-part id="P1"','score-part id="P2"')),
         inspect(reading.xml,null),
         inspect(reading.xml.replace('<duration>4</duration>','<duration>0</duration>')),
+        inspect(truncated),
+        inspectScore({...reading,xml:truncated.replace(/<harmony[^>]*>.*?<\/harmony>/g,'')},
+          pages.map(p=>({...p,chords:[]}))).state,
       ]
     } finally {controller.abort()}
   })
   assert.deepEqual(results[0],['ready',true,3,[1.5,4,8]])
-  for (const row of results.slice(1,6)) assert.deepEqual(row,['review',false,3,[null,4,8]])
-  for (const row of results.slice(6,8)) assert.deepEqual(row,['review',false,3,[null,null,null]])
-  assert.deepEqual(results[8].slice(0,3),['review',false,0])
+  for (const row of results.slice(1,9)) assert.deepEqual(row,['review',false,3,[null,4,8]])
+  for (const row of results.slice(9,11)) assert.deepEqual(row,['review',false,3,[null,null,null]])
+  for (const row of results.slice(11,13)) assert.deepEqual(row,['review',false,0,[null,null,null]])
+  assert.equal(results[13],'review')
+}
+
+export async function checkChordTurn(page,loadPdf) {
+  const study=studyPdf({pages:2,omitPageTwoStart:true,symbols:['Am','E','Dm']})
+  await loadPdf(study,'ready')
+  const play=page.locator('#play')
+  const active=page.locator('#symbols [aria-current=true]')
+  await page.evaluate(()=>{window.holdPage=2})
+  await play.click()
+  await page.waitForFunction(()=>document.querySelector('#symbols [aria-current]')?.textContent==='Dm',
+    null,{timeout:12000})
+  await page.waitForFunction(()=>window.releasePage,null,{timeout:6000})
+  assert.equal(await active.count(),0)
+  assert.ok(await page.locator('#marker').isHidden())
+  await page.evaluate(()=>{window.holdPage=null;window.releasePage()})
+  await page.waitForFunction(()=>document.querySelector('#number').textContent==='2 / 2')
+  assert.equal(await page.locator('#measure').textContent(),'Ölçü 4')
+  assert.equal(await page.locator('.note-head').count(),1)
+  assert.equal(await active.count(),0)
+  assert.ok(await page.locator('#marker').isHidden())
+  await page.waitForFunction(()=>document.querySelector('#symbols [aria-current]')?.textContent==='E',
+    null,{timeout:6000})
+  assert.equal(await page.locator('#measure').textContent(),'Ölçü 5')
+  await play.click()
+  assert.equal(await active.count(),0)
 }

@@ -1,4 +1,4 @@
-import {staffMap} from './positions.mjs'
+import {doubtfulBars,staffMap} from './positions.mjs'
 
 // Normalize only explicit synonyms. Preserve the spelling of the root and bass.
 const aliases = {maj:'',M:'',min:'m','-':'m',min7:'m7','-7':'m7',M7:'maj7',
@@ -88,24 +88,27 @@ function matchMeasure(row,measure) {
   return matches
 }
 
+export function clearEvidence(pages) {
+  for (const page of pages) for (const chord of page.chords) {
+    for (const key of ['measure','quarter','quarterInMeasure','part','staff','system']) delete chord[key]
+  }
+}
+
 export function bindHarmony(score,layout,pages,partsMatch=true) {
+  clearEvidence(pages)
   const notices=compareEvidence([],[],score.gaps)
   if (!score.markers.length && pages.every(p=>!p.chords.length)) return {markers:[],notices}
   const rows=score.measures.map(()=>({expected:[],printed:[]}))
   for (const marker of score.markers) rows[marker.measure-1].expected.push(marker)
-  const items=pages.map(p=>p.chords.map(chord=>{
-    // A corrected MusicXML can be checked against the very same open PDF.
-    for (const key of ['measure','quarter','quarterInMeasure','part','staff','system']) delete chord[key]
-    return {chord}
-  }).sort((a,b)=>a.chord.box.x-b.chord.box.x))
-  const doubtful=new Set(Array.isArray(layout?.questions) ? layout.questions.flatMap(q=>q?.bars??[]) : [])
+  const items=pages.map(p=>p.chords.map(chord=>({chord})).sort((a,b)=>a.chord.box.x-b.chord.box.x))
+  const doubtful=doubtfulBars(layout)
   for (const frame of score.frames) {
     const row=rows[frame.measure-1]
     if (!frame.page || row.page) continue
     const bar=layout.bars[frame.measure-1]
     row.page=frame.page
     row.system=bar.system
-    row.invalid=!partsMatch || doubtful.has(bar.bar)
+    row.invalid=!partsMatch || !doubtful || doubtful.has(bar.bar)
     assignPrinted(row,items[frame.page-1],bar,score.measures[frame.measure-1])
   }
   // A visible but unplaced chord might end a previous one anywhere on that page.
@@ -118,7 +121,7 @@ export function bindHarmony(score,layout,pages,partsMatch=true) {
   for (const [i,row] of rows.entries()) {
     const measure=score.measures[i]
     const matches=matchMeasure(row,measure)
-    if (!matches || unplaced.has(row.page)) {
+    if (!row.page || !matches || unplaced.has(row.page)) {
       if (!unplaced.has(row.page)) notices.push('Ölçü '+(i+1)+' için akor eşleşmesi doğrulanamadı.')
       markers.push({measure:i+1,start:measure.start,clear:true})
       continue

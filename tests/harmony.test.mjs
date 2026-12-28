@@ -112,3 +112,29 @@ test('different pages with an identical chord retain separate positions and time
   assert.deepEqual(result.markers.map(m=>[m.start,m.page,m.box.x]),[[0,1,48],[4,2,190]])
   assert.deepEqual(result.notices,[])
 })
+
+test('a gap in page evidence permanently ends the old chord even when no new name follows',()=>{
+  const damaged={...bar(1),frame:[210,90,150,130]}
+  const result=bind([[[div,chord(),note()],[note()],[note()]]],
+    [sheet([label(43)])],[bar(0),damaged,bar(2)])
+  assert.deepEqual(result.markers.map(m=>[m.start,m.clear?'clear':m.symbol]),[[0,'Am'],[4,'clear']])
+  assert.equal(result.events.length,3)
+})
+
+test('unreadable review data cannot authorize a harmony',()=>{
+  for (const questions of [[null],{},[{bars:['1']}],[{bars:42}]]) {
+    const result=one([chord(),note()],[label(44)],{questions})
+    assert.ok(result.notices.length)
+    assert.equal(result.markers.some(m=>!m.clear),false)
+    assert.equal(result.events.length,1)
+  }
+})
+
+test('two different chords in one bar change at the XML offset without creating sound',()=>{
+  const items=[label(33),label(108,'E')]
+  const result=one([chord(),note(69,4),chord('E',1),note(64,4)],items)
+  assert.deepEqual(result.notices,[])
+  assert.deepEqual(result.markers.map(m=>[m.symbol,m.start]),[['Am',0],['E',2.5]])
+  assert.deepEqual(result.events.map(n=>n.start),[0,2])
+  assert.deepEqual(items.map(c=>c.quarterInMeasure),[0,2.5])
+})
