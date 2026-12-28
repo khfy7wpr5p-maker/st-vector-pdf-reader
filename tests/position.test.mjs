@@ -29,7 +29,7 @@ test('a rest clears the preceding note, repeated pitches follow musical and hori
 
 test('multiple voices keep their own ends, including simultaneous and dotted notes',()=>{
   const row=[n(69,4),n(72,2,{chord:true}),{op:'backup',duration:4},n(64,3,{voice:'2'}),n(null,1,{voice:'2'})]
-  const states=frames(row,[mark(40,'e4',{length:'4.'}),mark(40,'a4',{length:'2'}),mark(40,'c5')])
+  const states=frames(row,[mark(40,'e4',{length:'4.',at:[40,70]}),mark(40,'a4',{length:'2'}),mark(40,'c5',{at:[40,45]})])
   assert.deepEqual(states.map(f=>[f.start,f.heads.length]),[[0,3],[1,2],[1.5,1]])
 })
 
@@ -69,4 +69,34 @@ test('conflicting spelling, physical order, or a position far outside the system
   assert.ok(frames([n(),n(71)],[mark(90),mark(40,'b4')])[0].barOnly)
   assert.ok(frames([n()],[mark(40,'a4',{at:[40,195]})])[0].barOnly)
   assert.ok(frames([n()],[mark(40)],{questions:[null]})[0]?.heads.length===0)
+})
+
+test('a trusted bar still turns pages if head coordinates are absent',()=>{
+  const score=timeline([[[div,n()],[n()]]])
+  const layout={pages:[[300,200],[300,200]],bars:[bar(),bar('2',1)]}
+  const states=tracking.locate(score,layout,[paper(),paper(2)])
+  assert.deepEqual(states.map(f=>[f.start,f.page,f.barOnly]),[[0,1,true],[1,2,true]])
+})
+
+test('conflicting bar frames or systems cannot send the cursor to the wrong place',()=>{
+  const score=timeline([[[div,n()],[n()]]])
+  const first={...bar(),frame:[120,40,210,80]}
+  const second={...bar('2'),frame:[20,40,110,80]}
+  for (const next of [second, {...second,frame:[190,40,250,80]}, {...second,page:1},
+    {...second,system:1}, {...second,frame:[220,120,290,160]}]) {
+    const layout={pages:[[300,200],[300,200]],bars:[first,next],
+      marks:[mark(150),mark(next.frame[0]+15,'a4',{bar:'2',page:next.page})]}
+    const frames=tracking.locate(score,layout,[paper(),paper(2)])
+    assert.ok(frames.every(f=>!f.page && !f.heads.length))
+  }
+  assert.equal(score.events.length,2)
+})
+
+test('different pitches sharing a center or spread across the bar do not identify a chord',()=>{
+  const row=[n(),n(72,2,{chord:true})]
+  for (const at of [[40,55],[240,45]]) {
+    const [state]=frames(row,[mark(40),mark(at[0],'c5',{at})])
+    assert.ok(state.barOnly)
+    assert.deepEqual(state.heads,[])
+  }
 })

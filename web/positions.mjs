@@ -61,12 +61,15 @@ function matchHeads(measure, bar, marks, page) {
     sources.set(staff,{id:staffIds[i],space,top,bottom})
     last=y1
   }
-  const printed=new Map(),notes=new Map()
+  const printed=new Map(),notes=new Map(),centers=new Set()
   for (const mark of marks) {
     const staff=sources.get(mark.staff)
     if (!staff || mark.page!==bar.page || !point(mark.at,2)) return
     const [x,y]=mark.at
     if (x<=bar.frame[0] || x>=bar.frame[2] || y<=0 || y>=page.height || y<=staff.top || y>=staff.bottom) return
+    const center=staff.id+'/'+x+'/'+y
+    if (centers.has(center)) return
+    centers.add(center)
     group(printed,staff.id+'/'+pitchNumber(mark.pitch),{x,y,space:staff.space,
       spelling:mark.pitch, duration:quarters(mark.length)})
   }
@@ -91,10 +94,13 @@ function matchHeads(measure, bar, marks, page) {
     const prev=frontier.get(span.staff)
     if (prev && span.start<=prev.start+EPS) {
       if (span.pos.x<=prev.left) return
+      prev.first=Math.min(prev.first,span.pos.x)
       prev.right=Math.max(prev.right,span.pos.x)
+      // Allow shifted heads in a cluster, never a chord spanning the bar.
+      if (prev.right-prev.first>4*span.pos.space) return
     } else {
       if (prev && span.pos.x<=prev.right) return
-      frontier.set(span.staff,{start:span.start,left:prev?.right??-Infinity,right:span.pos.x})
+      frontier.set(span.staff,{start:span.start,left:prev?.right??-Infinity,first:span.pos.x,right:span.pos.x})
     }
   }
   return spans
@@ -123,21 +129,39 @@ function appendFrames(frames,measure,base,spans) {
   }
 }
 
+function ordered(a,b) {
+  if (b.page<a.page || b.system<a.system) return false
+  if (a.page!==b.page) return a.system!==b.system
+  if (a.system!==b.system) return b.frame[1]>=a.frame[3]
+  return b.frame[0]>=a.frame[2] && b.frame[1]<a.frame[3] && b.frame[3]>a.frame[1]
+}
+
 export function locate(score, layout, pages) {
   if (!layout || !Array.isArray(layout.pages) || layout.pages.length!==pages.length ||
-      !Array.isArray(layout.bars) || layout.bars.length!==score.measures.length ||
-      !Array.isArray(layout.marks)) return []
+      !Array.isArray(layout.bars) || layout.bars.length!==score.measures.length) return []
   const frames=[],marks=new Map(),labels=new Set()
-  for (const mark of layout.marks) if (mark) group(marks,mark.bar,mark)
+  if (Array.isArray(layout.marks)) {
+    for (const mark of layout.marks) if (mark) group(marks,mark.bar,mark)
+  }
   const questions=layout.questions??[]
   const usable=Array.isArray(questions) && questions.every(q=>Array.isArray(q?.bars))
   const doubtful=new Set(usable ? questions.flatMap(q=>q.bars) : [])
+  // Validate both neighbours before publishing either side of a conflict.
+  const sources=layout.bars.map(bar=>sourcePage(bar,layout.pages,pages))
+  const conflicts=new Set()
+  let previous
   for (const [i,measure] of score.measures.entries()) {
-    const bar=layout.bars[i],prev=layout.bars[i-1]
-    if (!measure.id || bar?.bar!==measure.id || labels.has(measure.id) ||
-        (prev && (bar.page<prev.page || bar.system<prev.system))) return []
+    if (!measure.id || layout.bars[i]?.bar!==measure.id || labels.has(measure.id)) return []
     labels.add(measure.id)
-    const page=sourcePage(bar,layout.pages,pages)
+    if (!sources[i]) continue
+    if (previous!==undefined && !ordered(layout.bars[previous],layout.bars[i])) {
+      conflicts.add(previous)
+      conflicts.add(i)
+    }
+    previous=i
+  }
+  for (const [i,measure] of score.measures.entries()) {
+    const bar=layout.bars[i],page=conflicts.has(i) ? null : sources[i]
     const base={start:measure.start,measure:i+1,heads:[]}
     if (!page) {
       frames.push(base)

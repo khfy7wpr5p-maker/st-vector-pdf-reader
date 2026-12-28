@@ -75,3 +75,14 @@ assert.deepEqual(pair.bars.map(b=>b.page),[0,0,0,1,1,1])
 assert.deepEqual(pair.marks.map(n=>n.page),[0,0,0,0,1,1,1,1])
 assert.deepEqual(pair.marks.slice(4,6).map(n=>n.at),[[142.8,125],[142.8,105]])
 console.log('Verified crop, rotation, two pages, and two heads sharing one onset.')
+
+// A conflicting rest creates a real unread bar in this pinned Copyist build.
+// Keep stream sizes and xref offsets unchanged when swapping the glyph.
+const conflict=new TextDecoder().decode(studyPdf()).replace('<E084>','<E4E3>')
+  .replace('290 90 Td (W)','290 110 Td(4)')
+const uncertain=readReview(new TextEncoder().encode(conflict))
+assert.equal(uncertain.bars[0].page,0)
+assert.equal(uncertain.reading.unread[0].place.page,1)
+assert.equal(uncertain.reading.unread[0].bar,1)
+assert.ok(uncertain.reading.notices.length>0)
+console.log('The original warning and one-based page of an unread measure are preserved.')
