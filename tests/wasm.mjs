@@ -13,7 +13,8 @@ assert.equal(engine.read_score(),0)
 console.log('Copyist WASM rejected truncated input.')
 
 import {examplePdf} from '../web/sample.mjs'
-function decode(pdf) {
+function decode(pdf) { return readReview(pdf)?.reading ?? null }
+function readReview(pdf) {
   const start = engine.prepare(pdf.length)
   assert.ok(start > 0)
   new Uint8Array(engine.memory.buffer, start,pdf.length).set(pdf)
@@ -21,6 +22,7 @@ function decode(pdf) {
   if (size === 0) return null
   return JSON.parse(new TextDecoder().decode(new Uint8Array(engine.memory.buffer,engine.output(),size)))
 }
+assert.ok(readReview(examplePdf())?.marks, "Copyist note positions required")
 const result = decode(examplePdf())
 assert.deepEqual([result.bars,result.notes,result.unread,result.notices],[3,3,[],[]])
 const xml = result.musicxml
@@ -42,3 +44,18 @@ const melody = decode(examplePdf({symbols:['','','']}))
 assert.equal(melody.notes,3)
 assert.ok(!melody.musicxml.includes('<harmony'))
 console.log('Silent omissions and a score without harmony are reproducible on the pinned engine.')
+
+const review = readReview(examplePdf({symbols:['','','']}))
+assert.deepEqual(review.pages,[[600,230]])
+assert.equal(review.bars.length,3)
+assert.equal(review.marks.length,3)
+assert.equal(review.reading.musicxml,melody.musicxml)
+for (const [i,mark] of review.marks.entries()) {
+  const bar = review.bars[i]
+  assert.equal(mark.page,0)
+  assert.equal(mark.bar,bar.bar)
+  assert.ok(bar.staves.some(([staff])=>staff===mark.staff))
+  assert.ok(mark.at[0]>bar.frame[0] && mark.at[0]<bar.frame[2])
+  assert.ok(Math.abs(mark.at[1]-[125,140,110][i]) < 1)
+}
+console.log('Unaided note locations verified for three unlabelled measures.')

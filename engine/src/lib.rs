@@ -26,9 +26,16 @@ pub extern "C" fn read_score() -> usize {
     BUFFER.with(|slot| {
         let mut buf = slot.borrow_mut();
         let result = if buf.starts_with(b"%PDF-") {
-            fm_vector::read_pdf_leaving(&buf, 1.0)
-                .ok()
-                .map(|r| fm_vector::reading_json(&r))
+            fm_vector::read_pdf_review(&buf).ok().map(|mut review| {
+                // One pass for both the musical reading and the source coordinates.
+                // Keep doubts but leave editing alternatives out of the bounded reply.
+                review.latent.clear();
+                for question in &mut review.questions {
+                    question.choices.clear();
+                    question.draft.clear();
+                }
+                review.to_json()
+            })
         } else {
             None
         };
