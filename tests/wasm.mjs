@@ -86,3 +86,11 @@ assert.equal(uncertain.reading.unread[0].place.page,1)
 assert.equal(uncertain.reading.unread[0].bar,1)
 assert.ok(uncertain.reading.notices.length>0)
 console.log('The original warning and one-based page of an unread measure are preserved.')
+
+const changes=readReview(studyPdf({changes:true,symbols:['Am','Dm','E']})).reading
+assert.deepEqual([changes.bars,changes.notes,changes.unread,changes.notices],[3,5,[],[]])
+const measures=changes.musicxml.match(/<measure [\s\S]*?<\/measure>/g)
+assert.equal(measures[0].match(/<root-step>A<\/root-step>/g).length,2)
+assert.match(measures[1],/<root-step>D<\/root-step>.*<\/harmony>\s*<note><rest\/><duration>2<\/duration>/)
+assert.match(measures[1],/<kind [^>]*>none<\/kind>/)
+console.log('Verified consecutive identical chords and a chord over a rest followed by N.C.')
