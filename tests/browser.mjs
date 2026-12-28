@@ -1,3 +1,4 @@
+import {checkChanges,checkEvidence} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
 import {existsSync} from 'node:fs'
 import {once} from 'node:events'
@@ -106,6 +107,8 @@ try {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     if (installed) {
       assert.deepEqual(json.pages[0].chords.map(c=>c.quarter),[0,4,8])
+      assert.deepEqual(json.pages[0].chords.map(c=>[c.measure,c.quarterInMeasure,c.part,c.staff]),
+        [[1,0,1,'1'],[2,0,1,'1'],[3,0,1,'1']])
       const loadPdf = async (bytes,state) => {
         await input.setInputFiles({name:'example.pdf',mimeType:'application/pdf',buffer:Buffer.from(bytes)})
         await page.locator('#engine[data-state="'+state+'"]').waitFor({timeout:6000})
@@ -125,6 +128,8 @@ try {
       assert.ok(await page.locator('#play').isDisabled())
       assert.ok(await page.locator('#xml').isDisabled())
       assert.match(await page.locator('#problems').textContent(),/Ölçü 2/)
+      await checkChanges(page,loadPdf)
+      if (width===1280) await checkEvidence(page)
       await checkFollowing(page,width,loadPdf)
       let resume
       const wait = new Promise(resolve=>{resume=resolve})

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import {studyPdf} from './score-pdf.mjs'
+
+export async function checkChanges(page,loadPdf) {
+  const play=page.locator('#play')
+  const current=page.locator('#symbols button[aria-current="true"]')
+  const before=await page.evaluate(()=>window.tones.length)
+  await loadPdf(studyPdf({changes:true,symbols:['Am','Dm','E']}),'ready')
+  assert.deepEqual(await page.locator('#symbols strong').allTextContents(),['Am','Am','Dm','N.C.','E'])
+  const waitAt=index=>page.waitForFunction(i=>
+    document.querySelectorAll('#symbols button')[i].getAttribute('aria-current')==='true',index,{timeout:4000})
+  await play.click()
+  await waitAt(0)
+  const first=await page.locator('#marker').boundingBox()
+  await waitAt(1)
+  const second=await page.locator('#marker').boundingBox()
+  assert.ok(second.x>first.x+first.width)
+  assert.equal(await current.textContent(),'Am')
+  await waitAt(2)
+  assert.equal(await current.textContent(),'Dm')
+  assert.equal(await page.locator('.note-head').count(),0)
+  assert.equal(await page.evaluate(()=>window.tones.length),before+2)
+  await page.waitForFunction(()=>document.querySelector('.note-head'),null,{timeout:4000})
+  assert.equal(await current.count(),0,'N.C. ends the previous visual chord')
+  assert.ok(await page.locator('#marker').isHidden())
+  assert.equal(await page.locator('#tracking').textContent(),'')
+  await waitAt(4)
+  assert.equal(await current.textContent(),'E')
+  const starts=await page.evaluate(n=>window.tones.slice(n).map(t=>t[1]),before)
+  assert.deepEqual(starts.map(t=>Math.round((t-starts[0])*100)),[0,200,600,800])
+  await play.click()
+  assert.equal(await current.count(),0)
+  assert.ok(await page.locator('#marker').isHidden())
+}
+
+// Keep the real PDF geometry constant while changing one MusicXML claim.
+export async function checkEvidence(page) {
+  const results=await page.evaluate(async()=>{
+    const {examplePdf}=await import('./sample.mjs')
+    const {openPdf}=await import('./pdf-reader.mjs')
+    const {convert}=await import('./engine.mjs')
+    const {inspectScore}=await import('./score.mjs')
+    const controller=new AbortController()
+    try {
+      const bytes=examplePdf()
+      const {pages}=await openPdf(bytes,controller.signal,()=>{})
+      const reading=await convert(bytes,controller.signal)
+      const decorate=offset=>reading.xml.replace('</harmony>','<offset>'+offset+'</offset></harmony>')
+      const inspect=(xml,layout=reading.layout)=>{
+        const r=inspectScore({...reading,xml,layout},pages)
+        return [r.state,!!r.xml,r.score?.events.length??0,pages[0].chords.map(c=>c.quarter??null)]
+      }
+      return [
+        inspect(decorate('1.5')),
+        inspect(decorate('4')),
+        inspect(decorate('-1')),
+        inspect(decorate('oops')),
+        inspect(reading.xml.replace(/<harmony[^>]*>.*?<\/harmony>/,'')),
+        inspect(reading.xml.replace('minor</kind>','unknown</kind>')),
+        inspect(reading.xml.replace('score-part id="P1"','score-part id="P2"')),
+        inspect(reading.xml,null),
+        inspect(reading.xml.replace('<duration>4</duration>','<duration>0</duration>')),
+      ]
+    } finally {controller.abort()}
+  })
+  assert.deepEqual(results[0],['ready',true,3,[1.5,4,8]])
+  for (const row of results.slice(1,6)) assert.deepEqual(row,['review',false,3,[null,4,8]])
+  for (const row of results.slice(6,8)) assert.deepEqual(row,['review',false,3,[null,null,null]])
+  assert.deepEqual(results[8].slice(0,3),['review',false,0])
+}

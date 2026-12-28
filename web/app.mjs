@@ -53,6 +53,11 @@ function position(node,box,page) {
 function selectChord(session,page,index,tap = false) {
   const chord = page.chords[index]
   const {box,source,symbol,review} = chord
+  if (symbol==='N.C.') {
+    if (!session.playing) clearChord(session)
+    el('hint').textContent = 'N.C. bu bölümde akor olmadığını belirtir.'
+    return
+  }
   if (!tap || !session.playing) {
     const marker = el('marker')
     marker.hidden = false
@@ -77,9 +82,13 @@ function selectChord(session,page,index,tap = false) {
 }
 
 function clearPointers(session) {
+  clearChord(session)
+  el('noteOverlay').replaceChildren()
+}
+
+function clearChord(session) {
   session.selected = null
   el('marker').hidden = true
-  el('noteOverlay').replaceChildren()
   el('symbols').querySelector('[aria-current]')?.removeAttribute('aria-current')
   el('symbols').querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false')
   el('tracking').textContent = ''
@@ -97,7 +106,11 @@ function paintPlaying(session) {
   const page = session.pages[session.index]
   if (frame?.page && frame.page !== page.number) return
   drawFrame(el('noteOverlay'),page,frame)
-  if (marker?.page !== page.number || session.selected === marker) return
+  if (marker?.clear || marker?.page !== page.number || !frame?.page) {
+    if (session.selected) clearChord(session)
+    return
+  }
+  if (session.selected === marker) return
   const index = page.chords.findIndex(c=>c.box===marker.box)
   if (index < 0) return
   session.selected = marker
@@ -186,7 +199,7 @@ async function show(session, index) {
     el('symbols').append(button)
   })
   if (session.playing) paintPlaying(session)
-  else if (page.chords.length) selectChord(session,page,0)
+  else if (page.chords.length) el('hint').textContent = 'Akoru ayrıca duymak için adına dokunun.'
 }
 
 function present(session,result) {
@@ -195,7 +208,8 @@ function present(session,result) {
   el('engine').textContent = label
   el('engine').dataset.state = state
   session.preview = result.score
-  el('tracking').textContent = result.score?.markers.length ? 'Akor takibi hazır' : ''
+  session.tracking = result.score?.markers.some(m=>!m.clear) ? 'Akor takibi hazır' : ''
+  el('tracking').textContent = session.tracking
   el('symbols').closest('section').hidden = session.pages.every(p=>!p.chords.length)
   el('symbols').closest('.grid').classList.toggle('solo',session.pages.every(p=>!p.chords.length))
   session.xml = xml
@@ -204,7 +218,7 @@ function present(session,result) {
   // engine count in the diagnostic report and count written notes in the UI.
   const written = result.score?.measures.reduce((sum,m)=>sum+m.notes.length,0)
   el('summary').textContent = state === 'ready'
-    ? bars+' ölçü ve '+written+' nota okundu. '+(session.preview.markers.length
+    ? bars+' ölçü ve '+written+' nota okundu. '+(session.tracking
       ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
   el('problems').hidden = !(unread.length || notices.length)
@@ -292,7 +306,7 @@ function finishScore(session) {
   el('play').textContent = 'Notaları dinle'
   el('next').disabled = session.index === session.pages.length-1
   el('prev').disabled = !session.index
-  el('tracking').textContent = session.preview?.markers.length ? 'Akor takibi hazır' : ''
+  el('tracking').textContent = session.tracking
 }
 el('play').onclick = () => {
   const session = current

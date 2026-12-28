@@ -22,7 +22,7 @@ function classify(hasText, paths, images) {
 function tokensOf({text, x, y, w, h}) {
   const unit = w / text.length
   return Array.from(text.matchAll(/\S+/gu), match => ({
-    source: match[0], x: x + match.index * unit, y, w: unit * match[0].length, h,
+    source: match[0], approximate: match[0].length !== text.length, x: x + match.index * unit, y, w: unit * match[0].length, h,
   }))
 }
 
@@ -45,6 +45,7 @@ function joinPieces(row) {
     const bass = row[i+1]
     if (part.source === '/' && bass && /^[A-G][#b♯♭]?$/.test(bass.source)
         && Math.abs(bass.x-part.x-part.w) < .22 * part.h) {
+      part.approximate ||= bass.approximate
       part.source += bass.source
       part.w = bass.x + bass.w - part.x
       i++
@@ -53,6 +54,7 @@ function joinPieces(row) {
     const gap = prev ? part.x - prev.x - prev.w : Infinity
     if (prev && Math.abs(gap) < .22 * Math.max(part.h, prev.h)
       && /^[mM#♯b♭+°ø0-9/]/u.test(part.source) && parseSymbol(prev.source + part.source)) {
+      prev.approximate ||= part.approximate
       prev.source += part.source
       prev.w = part.x + part.w - prev.x
       prev.h = Math.max(prev.y, part.y) - Math.min(prev.y - prev.h, part.y - part.h)
@@ -72,13 +74,13 @@ export function analysePage({ words, paths, images, width, height, number, hidde
     const pieces = joinPieces(row)
     const symbols = pieces.map(p => parseSymbol(p.source))
     if (symbols.some(s => !s)) continue // ordinary prose, lyrics or unsupported notation
-    for (const [index,{source,x,y,w,h}] of pieces.entries()) {
+    for (const [index,{source,approximate,x,y,w,h}] of pieces.entries()) {
       const {symbol, review} = symbols[index]
       const isolated = pieces.length === 1 && /^[A-Ga-g]$/.test(source)
       const left = Math.max(0,x)
       const top = Math.max(0,y-h)
       chords.push({ source, symbol: isolated ? null : symbol, review: review || isolated || hiddenText || kind === 'mixed',
-        page: number, beat: null,
+        page: number, beat: null, approximate: approximate || left!==x || top!==y-h || x+w>width || y>height,
         box: {x:left, y:top, w: Math.min(width, x+w)-left, h:Math.min(height,y)-top} })
     }
   }

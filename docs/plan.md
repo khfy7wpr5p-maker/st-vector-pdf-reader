@@ -23,3 +23,15 @@ Nota başları kesin eşleşmiyorsa yalnız doğrulanmış ölçü çerçeveleni
 - `node scripts/build.mjs --with-engine` sonrasında `npm run test:browser` iki genişlikte gerçek PDF çizimini, akor dokunuşunu ve akorsuz sayfa geçişini sınar. Dar ekrandaki test çizimi geciktirir.
 
 Örnekler sentetiktir. Aynı akorun farklı yerlerde doğru ölçüye bağlanması VPR-03C’de, eser ve fiziksel cihaz doğrulaması VPR-04 ile VPR-05’te ele alınır.
+
+## VPR-03C · Yazılı akoru sessizce izle
+
+Çalan notanın yeşil halkası ve yazılı akorun turuncu çerçevesi ayrı güncellenir. PDF’deki akor adı kendiliğinden ses üretmez. Dokunma önizlemesi sürerken notalar çalmaya devam eder.
+
+- MusicXML’deki akorun başlangıcı, o andaki müzikal konum ve geçerli `divisions` değerine göre dörtlüğe çevrilen `offset` ile hesaplanır. Eksi değer ölçü içinde kalıyorsa kullanılabilir. Susun süresi de bu hesaba katılır.
+- Yazı yalnız doğrulanmış sayfa, ölçü ve porteyle eşleştirilir. Kök, akor türü, varsa bas sesi ve aynı portedeki sıra denetlenir. İki aynı akor adı farklı başlangıçlara ve farklı kutulara bağlanabilir. Yatay mesafeden süre hesaplanmaz.
+- N.C., doğrulanamayan ölçü, sayfa değişimi ve bitiş önceki vurguyu kaldırır. Yazının hangi ölçüye ait olduğu bilinmiyorsa o sayfanın takibi kapatılır. Tek PDF metin parçasından ayrılan yaklaşık kutular otomatik zaman almaz. Birden fazla eşzamanlı akor adında tek bir simge seçilmez.
+- Akor uyuşmazlığında MusicXML indirme kapatılır. Güvenilir notalar çalar, güvenilir akor isimleri elle dinlenebilir. Nota zamanlaması geçersizse çalma da kapatılır.
+- Rapor doğrulanmış akorun sayfasını, sistemini, partisini, portesini ve ölçüsünü gösterir. `quarter` eserin, `quarterInMeasure` ölçünün başlangıcından geçen dörtlük sayısıdır. Konumlar sıfırdan başlar. Sayfa, sistem, parti ve ölçü numaraları birden başlar. Tekrar işaretleri açılmaz.
+
+Yeni sentetik sınamada ilk ölçüde Am iki kez yazılıdır. İkinci ölçü Dm ve iki vuruşluk sus ile başlar. N.C. geldiğinde çerçeve kalkar ve sonraki nota duyulur. Testler ayrıca aynı akor sırasının yanlış sayfa veya ölçüde olmasını, geçersiz süreleri ve belirsiz kutuları kapsar.

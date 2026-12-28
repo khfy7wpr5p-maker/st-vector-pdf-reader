@@ -41,11 +41,10 @@ function byStaff(a,b) {
   return partA-partB || staffA-staffB
 }
 
-// Align written segments, not sounding events: ties have a head on each side.
-// Only resolve repeated pitches by rank if both sequences are strictly ordered.
-function matchHeads(measure, bar, marks, page) {
-  if (marks.length!==measure.notes.length || !Array.isArray(bar.staves) ||
-      bar.staves.length!==measure.staves.size) return
+// PDF staves are ordered top to bottom. Both notes and harmony must agree
+// with the part/staff order of the same MusicXML measure.
+export function staffMap(measure,bar) {
+  if (!Array.isArray(bar.staves) || bar.staves.length!==measure.staves.size) return
   const staffIds=[...measure.staves].sort(byStaff)
   const sources=new Map()
   let last=-Infinity
@@ -58,9 +57,18 @@ function matchHeads(measure, bar, marks, page) {
     const space=(y1-y0)/4
     const top=Math.max(y0-8*space,(last+y0)/2)
     const bottom=Math.min(y1+8*space,(y1+(bar.staves[i+1]?.[1]??Infinity))/2)
-    sources.set(staff,{id:staffIds[i],space,top,bottom})
+    sources.set(staff,{id:staffIds[i],space,top,bottom,y0,y1})
     last=y1
   }
+  return sources
+}
+
+// Align written segments, not sounding events: ties have a head on each side.
+// Only resolve repeated pitches by rank if both sequences are strictly ordered.
+function matchHeads(measure, bar, marks, page) {
+  if (marks.length!==measure.notes.length) return
+  const sources=staffMap(measure,bar)
+  if (!sources) return
   const printed=new Map(),notes=new Map(),centers=new Set()
   for (const mark of marks) {
     const staff=sources.get(mark.staff)

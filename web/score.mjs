@@ -1,14 +1,20 @@
 import { locate } from './positions.mjs'
+import { bindHarmony } from './harmony.mjs'
+export { compareEvidence } from './harmony.mjs'
 
 // MusicXML clock in quarter notes. Never schedule a <harmony> as an audible note.
 const EPS = 1e-6
 const keys = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}
 const suffixes = {major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-seventh':'m7',
+  'major-sixth':'6','minor-sixth':'m6','diminished-seventh':'dim7','half-diminished':'m7b5',
+  'dominant-ninth':'9','minor-ninth':'m9','major-ninth':'maj9',
   augmented:'aug',diminished:'dim','suspended-fourth':'sus4','suspended-second':'sus2',power:'5'}
 const positive = n => Number.isSafeInteger(n) && n > 0
 const text = (element,path) => element.querySelector(path)?.textContent.trim()
 
 function symbolOf(harmony) {
+  if (harmony.querySelectorAll('kind').length!==1 || harmony.querySelectorAll('root').length!==1 ||
+      harmony.querySelectorAll('bass').length>1 || harmony.querySelector('degree,numeral,function,inversion')) return null
   const name = prefix => {
     const step = text(harmony,prefix+'-step')
     const alter = text(harmony,prefix+'-alter') ?? '0'
@@ -19,8 +25,8 @@ function symbolOf(harmony) {
   if (kind === 'none') return 'N.C.'
   const root = name('root')
   const bass = harmony.querySelector('bass') ? name('bass') : ''
-  const suffix = Object.hasOwn(suffixes,kind) ? suffixes[kind] : harmony.querySelector('kind')?.getAttribute('text')
-  if (!root || bass === null || suffix == null || harmony.querySelector('degree')) return null
+  if (!root || bass===null || !Object.hasOwn(suffixes,kind)) return null
+  const suffix = suffixes[kind]
   return root + suffix + (bass ? '/'+bass : '')
 }
 
@@ -31,7 +37,10 @@ function readBar(measure) {
     if (op === 'attributes' && el.querySelector('divisions')) {
       row.push({op:'divisions',value:Number(text(el,'divisions'))})
     } else if (op === 'harmony') {
-      row.push({op,symbol:symbolOf(el),offset:Number(text(el,'offset') ?? '0')})
+      const raw = text(el,'offset') ?? '0'
+      const offset = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN
+      row.push({op,symbol:symbolOf(el),offset,staff:text(el,'staff'),
+        placement:el.getAttribute('placement') ?? 'above'})
     } else if (op === 'note') {
       if (el.querySelector('grace')) continue
       const octave = text(el,'octave')
@@ -75,13 +84,15 @@ function timeBar(row,part,out,measure,bar) {
       part.divisions = item.value
       continue
     }
-    if (!part.divisions) return null
     if (item.op === 'harmony') {
+      // Invalid harmony timing is reviewed separately. Never move the note cursor.
       const local = cursor + item.offset / part.divisions
-      if (!Number.isFinite(local) || local < -EPS) return null
-      out.markers.push({measure,start:out.end+local,symbol:item.symbol})
+      const start = Number.isFinite(local) && local>=0 ? out.end+local : null
+      out.markers.push({measure,start,symbol:item.symbol,part:part.index,
+        staff:item.staff,placement:item.placement ?? 'above'})
       continue
     }
+    if (!part.divisions) return null
     if (!positive(item.duration)) return null
     const lengthQ = item.duration / part.divisions
     if (item.op === 'note') {
@@ -128,15 +139,6 @@ export function timeline(parts, labels = []) {
   return out
 }
 
-export function compareEvidence(pages,markers,gaps) {
-  const warnings = [...new Set(gaps)].map(n=>'Ölçü '+n+' için nota veya açık sus işareti bulunamadı.')
-  const printed = pages.flatMap(p=>p.chords)
-  if (printed.length !== markers.length || printed.some((c,i)=>c.review || !c.symbol || c.symbol !== markers[i].symbol)) {
-    warnings.push('Yazılı akorlar ile MusicXML uyuşmuyor. Akorların sırasını ve yazımını kontrol edin.')
-  }
-  return warnings
-}
-
 export function inspectScore(result,pages) {
   if (!result.xml) return result
   const doc = new DOMParser().parseFromString(result.xml,'application/xml')
@@ -149,22 +151,18 @@ export function inspectScore(result,pages) {
   const score = doc.querySelector('transpose, octave-shift, unpitched') ? null :
     timeline(rows.map(row=>row.map(readBar)),labels)
   const {notes,bars} = result
-  if (!score || score.markers.some(m=>m.start >= score.end)) {
+  if (!score) {
     return {state:'review',notes,bars,notices:['Nota zamanlaması veya ses yüksekliği desteklenmiyor.']}
   }
   score.frames = locate(score,result.layout,pages)
-  const notices = compareEvidence(pages,score.markers,score.gaps)
+  const partIds = [...doc.querySelectorAll('score-partwise > part')].map(p=>p.getAttribute('id'))
+  const order = [...doc.querySelectorAll('part-list > score-part')].map(p=>p.getAttribute('id'))
+  const partsMatch = partIds.length===order.length && new Set(partIds).size===partIds.length &&
+    partIds.every((id,i)=>id && id===order[i])
+  const {markers,notices} = bindHarmony(score,result.layout,pages,partsMatch)
+  score.markers = markers
   if (notices.length) {
-    return {state:'review',notes,bars,notices,
-      score:score.gaps.length ? null : {...score,markers:[]}}
+    return {state:'review',notes,bars,notices,score:score.gaps.length ? null : score}
   }
-  // A visual match is only used after the full sequence of symbols agrees.
-  const printed = pages.flatMap(p=>p.chords)
-  score.markers.forEach((marker,i)=>{
-    marker.page = printed[i].page
-    marker.box = printed[i].box
-    printed[i].measure = marker.measure
-    printed[i].quarter = marker.start
-  })
   return {...result,score}
 }
