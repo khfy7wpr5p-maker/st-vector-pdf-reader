@@ -1,4 +1,4 @@
-import {checkAudition,observeAudio,checkRest} from './audition.mjs'
+import {checkAudition,observeAudio,checkRest,checkPendingPage} from './audition.mjs'
 import {checkChanges,checkEvidence,checkChordTurn} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
 import {existsSync} from 'node:fs'
@@ -125,6 +125,7 @@ try {
       if (width===1280) await checkEvidence(page)
       await checkFollowing(page,width,loadPdf)
       if (width===390) await checkChordTurn(page,loadPdf)
+      if (width===390) await checkPendingPage(page,loadPdf)
       let resume
       const wait = new Promise(resolve=>{resume=resolve})
       const delay = page.waitForRequest('**/reader.wasm')

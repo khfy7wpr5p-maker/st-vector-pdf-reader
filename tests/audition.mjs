@@ -121,3 +121,39 @@ export async function checkRest(page,loadPdf) {
   assert.equal(await page.locator('#symbols [aria-current]').count(),0)
   await page.locator('#play').click()
 }
+
+export async function checkPendingPage(page,loadPdf) {
+  await loadPdf(studyPdf({pages:2,symbols:['Am','E','Dm']}),'ready')
+  const play=page.locator('#play')
+  async function turn(control,number) {
+    await page.evaluate(n=>{window.holdPage=n},number)
+    await control.click()
+    await page.waitForFunction(()=>window.releasePage,null,{timeout:3000})
+    const before=await page.evaluate(()=>window.tones.length)
+    await page.locator('#symbols button').first().press('Enter')
+    await page.locator('#hits button').nth(1).click()
+    await page.evaluate(()=>{window.holdPage=null;window.releasePage()})
+    await page.waitForFunction(n=>document.querySelector('#number').textContent===n+' / 2',number)
+    assert.equal(await page.evaluate(()=>window.tones.length),before,'ignore outgoing chords during navigation')
+    assert.ok(await page.locator('#marker').isHidden())
+  }
+  await turn(page.locator('#next'),2)
+  // Force the return to page one to fail once. Resume has to retry the page.
+  await page.evaluate(()=>{window.failOnce=1})
+  await play.click()
+  await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('gösterilemedi'),
+    null,{timeout:3000})
+  await page.locator('#symbols button').last().click()
+  await page.locator('#resume').click({timeout:3500})
+  await page.waitForFunction(()=>document.querySelector('#number').textContent==='1 / 2',
+    null,{timeout:2500})
+  assert.equal(await page.locator('#message').textContent(),'')
+  assert.equal(await page.locator('#symbols [aria-current]').textContent(),'Am')
+  await play.click()
+  await page.locator('#next').click()
+  await page.waitForFunction(()=>document.querySelector('#number').textContent==='2 / 2')
+  await page.evaluate(()=>{window.failOnce=1})
+  await play.click()
+  await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('gösterilemedi'))
+  await turn(play,1)
+}

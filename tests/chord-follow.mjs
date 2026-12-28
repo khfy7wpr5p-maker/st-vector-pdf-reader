@@ -94,8 +94,10 @@ export async function checkChordTurn(page,loadPdf) {
   await page.waitForFunction(()=>window.releasePage,null,{timeout:6000})
   assert.equal(await active.count(),0)
   assert.ok(await page.locator('#marker').isHidden())
+  await page.locator('#symbols button').last().focus()
   await page.evaluate(()=>{window.holdPage=null;window.releasePage()})
   await page.waitForFunction(()=>document.querySelector('#number').textContent==='2 / 2')
+  assert.equal(await page.locator('#symbols button:focus').count(),1)
   assert.equal(await page.locator('#measure').textContent(),'Ölçü 4')
   assert.equal(await page.locator('.note-head').count(),1)
   assert.equal(await active.count(),0)
@@ -103,6 +105,7 @@ export async function checkChordTurn(page,loadPdf) {
   await page.waitForFunction(()=>document.querySelector('#symbols [aria-current]')?.textContent==='E',
     null,{timeout:6000})
   assert.equal(await page.locator('#measure').textContent(),'Ölçü 5')
+  assert.equal(await page.locator('#symbols button:focus strong').textContent(),'Dm')
   await play.click()
   assert.equal(await active.count(),0)
 }

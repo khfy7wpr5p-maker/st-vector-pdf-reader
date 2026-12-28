@@ -14,6 +14,10 @@ export async function holdCanvas(page) {
       import {render as paint} from './real-reader.mjs'
       export async function render(pdf,n,canvas,signal) {
         await paint(pdf,n,canvas,signal)
+        if (window.failOnce===n) {
+          window.failOnce=null
+          throw new Error('Interrupted page render')
+        }
         if (window.holdPage===n) {
           await new Promise(done=>{ window.releasePage=done })
           window.releasePage=null

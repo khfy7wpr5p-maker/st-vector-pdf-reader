@@ -76,6 +76,7 @@ function previewNotes(chord) {
 
 function selectChord(session,page,index) {
   if (session !== current || page !== session.pages[session.index]) return
+  if (session.paint && !session.playing) return
   const chord = page.chords[index]
   const pitches = previewNotes(chord)
   if (!pitches) {
@@ -148,11 +149,12 @@ function paintPlaying(session) {
   session.selected = marker
   highlightChord(page,index,true)
   const buttons = el('symbols')
+  el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
+  if (buttons.contains(document.activeElement)) return
   const active = buttons.children[index]
   const delta = active.getBoundingClientRect().top-buttons.getBoundingClientRect().top
   if (delta < 0 || delta+active.offsetHeight > buttons.clientHeight)
     buttons.scrollTop += delta - buttons.clientHeight/2
-  el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
 }
 
 function follow(session,marker,frame) {
@@ -213,6 +215,9 @@ async function show(session, index) {
   el('prev').disabled = !!session.playing || !index
   el('next').disabled = !!session.playing || index === session.pages.length-1
   el('count').textContent = page.chords.length+' aday'
+  // Restore focus only if the page change is removing the focused button.
+  const controls = el('symbols').children
+  const focused = Array.from(controls).indexOf(document.activeElement)
   el('symbols').replaceChildren()
   el('marker').hidden = true
   el('hits').replaceChildren()
@@ -237,6 +242,10 @@ async function show(session, index) {
     el('hits').append(hit)
     el('symbols').append(button)
   })
+  if (focused>=0) {
+    const replacement = controls[Math.min(focused,controls.length-1)] ?? el('play')
+    replacement.focus({preventScroll:true})
+  }
   if (session.playing) paintPlaying(session)
   if (page.chords.length) el('hint').textContent = previewHint(session)
 }
@@ -350,6 +359,7 @@ function finishScore(session) {
   session.pausedAt = null
   cancelPaint(session)
   session.marker = session.frame = null
+  if (session.failedPage) el('message').textContent = ''
   session.failedPage = null
   clearPointers(session)
   measureLabel()
@@ -363,6 +373,8 @@ function finishScore(session) {
 
 function startScore(session,from) {
   cancelPaint(session)
+  // A manual resume permits one fresh attempt at a failed page.
+  session.failedPage = null
   session.playing = true
   session.pausedAt = null
   clearPointers(session)
