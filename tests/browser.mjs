@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs'
 import {once} from 'node:events'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
+import {checkHeads,checkFollowing,holdCanvas} from './follow.mjs'
 import {examplePdf} from '../web/sample.mjs'
 
 const {chromium} = createRequire(import.meta.url)('playwright')
@@ -36,6 +37,7 @@ try {
       if (target.protocol.startsWith('http') && target.origin !== new URL(url).origin)
         failures.push(target.origin)
     })
+    if (width===390) await holdCanvas(page)
     await page.goto(url)
     await page.getByRole('button',{name:'Örneği aç'}).click()
     const input = page.locator('#file')
@@ -65,21 +67,27 @@ try {
         expected=>document.querySelector('#symbols button[aria-current=true] strong')?.textContent===expected,
         name, {timeout:6200})
       await waitForChord('Am')
+      await checkHeads(page,1,[[142.8,125]])
       assert.equal((await tones()).length,4) // one note, no automated chord
       await page.locator('#hits button').nth(2).click()
       await page.waitForFunction(()=>window.tones.length === 7)
       await waitForChord('Am')
+      await checkHeads(page,1,[[142.8,125]])
       assert.equal(await page.locator('#play').textContent(),'Durdur')
       await waitForChord('E')
+      await checkHeads(page,2,[[298.8,140]])
       assert.equal((await tones()).length,8)
       if (process.env.SCREEN_DIR) await page.screenshot({path:process.env.SCREEN_DIR+'/reader-'+width+'.png',fullPage:true})
       await waitForChord('Dm')
+      await checkHeads(page,3,[[454.8,110]])
       const played = await tones()
       assert.equal(played.length,9)
       assert.ok(Math.abs(played[7][1]-played[3][1]-4)<0.05)
       assert.ok(Math.abs(played[8][1]-played[3][1]-8)<0.05)
       await page.locator('#play').click()
       assert.equal(await page.locator('#play').textContent(),'Notaları dinle')
+      assert.equal(await page.locator('#noteOverlay > *').count(),0)
+      assert.ok(await page.locator('#marker').isHidden())
       const download = page.waitForEvent('download')
       await page.locator('#xml').click()
       const transfer = await download
@@ -117,6 +125,7 @@ try {
       assert.ok(await page.locator('#play').isDisabled())
       assert.ok(await page.locator('#xml').isDisabled())
       assert.match(await page.locator('#problems').textContent(),/Ölçü 2/)
+      await checkFollowing(page,width,loadPdf)
       let resume
       const wait = new Promise(resolve=>{resume=resolve})
       const delay = page.waitForRequest('**/reader.wasm')

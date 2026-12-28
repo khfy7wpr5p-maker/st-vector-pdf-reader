@@ -40,7 +40,7 @@ async function begin(channel,score,follow,onEnd) {
     if (active.get(channel) !== session) return
     session.group.connect(audio.destination)
     const zero = audio.currentTime + .04
-    let note = 0, marker = 0
+    let note = 0, marker = 0, frame = 0
     function tick() {
       if (active.get(channel) !== session) return
       const t = audio.currentTime-zero
@@ -49,9 +49,13 @@ async function begin(channel,score,follow,onEnd) {
         const item = score.events[note++]
         schedule(session,item,zero+item.start)
       }
-      const last = marker
+      // The 200 ms scheduling window above is for sound only. Paint what is
+      // playing now, skipping missed intermediate frames on a delayed tick.
+      const last = marker, previous = frame
       while (score.markers[marker]?.start <= t) marker++
-      if (last !== marker) follow(score.markers[marker-1])
+      while (score.frames?.[frame]?.start <= t) frame++
+      if (last !== marker || previous !== frame)
+        follow(score.markers[marker-1],score.frames?.[frame-1])
     }
     tick()
     session.timer = setInterval(tick,25)

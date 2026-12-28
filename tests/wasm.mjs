@@ -59,3 +59,19 @@ for (const [i,mark] of review.marks.entries()) {
   assert.ok(Math.abs(mark.at[1]-[125,140,110][i]) < 1)
 }
 console.log('Unaided note locations verified for three unlabelled measures.')
+
+import {studyPdf} from './score-pdf.mjs'
+for (const options of [
+  {transform:'1 0 0 1 10 10',box:'/MediaBox [0 0 620 250] /CropBox [10 10 610 240]'},
+  {transform:'0 1 -1 0 230 0',box:'/MediaBox [0 0 230 600] /Rotate 90'},
+]) {
+  const transformed=readReview(studyPdf(options))
+  assert.deepEqual(transformed.pages,review.pages)
+  assert.deepEqual(transformed.marks,review.marks)
+  assert.deepEqual(transformed.bars,review.bars)
+}
+const pair=readReview(studyPdf({pages:2,stack:true}))
+assert.deepEqual(pair.bars.map(b=>b.page),[0,0,0,1,1,1])
+assert.deepEqual(pair.marks.map(n=>n.page),[0,0,0,0,1,1,1,1])
+assert.deepEqual(pair.marks.slice(4,6).map(n=>n.at),[[142.8,125],[142.8,105]])
+console.log('Verified crop, rotation, two pages, and two heads sharing one onset.')

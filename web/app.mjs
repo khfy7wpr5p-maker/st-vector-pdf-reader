@@ -3,6 +3,7 @@ import {chooseRoute, convert} from './engine.mjs'
 import {chordNotes} from './triad.mjs'
 import {inspectScore} from './score.mjs'
 import {audition,playScore,stop,stopAll} from './audio.mjs'
+import {drawFrame} from './overlay.mjs'
 import {examplePdf} from './sample.mjs'
 
 const el = id => document.getElementById(id)
@@ -22,11 +23,13 @@ let current
 
 function reset() {
   stopAll()
+  if (current) cancelPaint(current)
   current?.abort.abort()
   current = null
   el('work').hidden = true
   el('marker').hidden = true
-  for (const id of ['canvasSlot','hits','symbols','problems','engine','hint','summary']) el(id).replaceChildren()
+  measureLabel()
+  for (const id of ['noteOverlay','canvasSlot','hits','symbols','problems','engine','hint','summary']) el(id).replaceChildren()
   for (const id of ['play','xml','report']) el(id).disabled = true
   el('engine').removeAttribute('data-state')
 }
@@ -56,7 +59,7 @@ function selectChord(session,page,index,tap = false) {
     position(marker,box,page)
     const stage = el('stage')
     stage.scrollLeft = marker.offsetLeft - stage.clientWidth/2
-    if (session.playing) {
+    if (session.playing && !session.frame?.page) {
       const bounds = marker.getBoundingClientRect()
       if (bounds.top < 0 || bounds.bottom > innerHeight) marker.scrollIntoView({block:'center'})
     }
@@ -73,39 +76,86 @@ function selectChord(session,page,index,tap = false) {
     : (pitches ? 'Akoru ayrıca duymak için adına dokunun.' : 'Bu simge için akor önizlemesi yok.')
 }
 
-function follow(session,marker) {
+function clearPointers(session) {
+  session.selected = null
+  el('marker').hidden = true
+  el('noteOverlay').replaceChildren()
+  el('symbols').querySelector('[aria-current]')?.removeAttribute('aria-current')
+  el('symbols').querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false')
+  el('tracking').textContent = ''
+}
+
+function measureLabel(value) {
+  const label = value ? 'Ölçü '+value : ''
+  if (el('measure').textContent !== label) el('measure').textContent = label
+  el('measure').hidden = !value
+  el('kind').hidden = !!value
+}
+
+function paintPlaying(session) {
+  const {marker,frame} = session
+  const page = session.pages[session.index]
+  if (frame?.page && frame.page !== page.number) return
+  drawFrame(el('noteOverlay'),page,frame)
+  if (marker?.page !== page.number || session.selected === marker) return
+  const index = page.chords.findIndex(c=>c.box===marker.box)
+  if (index < 0) return
+  session.selected = marker
+  selectChord(session,page,index)
+  const buttons = el('symbols')
+  const active = buttons.children[index]
+  const delta = active.getBoundingClientRect().top-buttons.getBoundingClientRect().top
+  if (delta < 0 || delta+active.offsetHeight > buttons.clientHeight)
+    buttons.scrollTop += delta - buttons.clientHeight/2
+  el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
+}
+
+function follow(session,marker,frame) {
   if (session !== current || !session.playing) return
   session.marker = marker
-  if (marker.page !== session.index+1) {
-    if (session.pendingPage !== marker.page) show(session,marker.page-1)
+  session.frame = frame
+  measureLabel(frame?.measure ?? marker?.measure)
+  // A sustained chord on an earlier page must never pull the music back.
+  const page = frame ? frame.page : marker?.page
+  if (page && page !== session.index+1) {
+    if (session.paint?.page !== page && session.failedPage !== page) {
+      clearPointers(session)
+      show(session,page-1)
+    }
     return
   }
-  const page = session.pages[session.index]
-  const index = page.chords.findIndex(c=>c.box===marker.box)
-  if (index >= 0) {
-    selectChord(session,page,index)
-    const buttons = el('symbols')
-    const active = buttons.children[index]
-    const delta = active.getBoundingClientRect().top-buttons.getBoundingClientRect().top
-    if (delta < 0 || delta+active.offsetHeight > buttons.clientHeight)
-      buttons.scrollTop += delta - buttons.clientHeight/2
-    el('tracking').textContent = 'Ölçü '+marker.measure+' · '+marker.symbol
-  }
+  cancelPaint(session)
+  paintPlaying(session)
+}
+
+function cancelPaint(session) {
+  session.paint?.controller.abort()
+  session.paint = null
 }
 
 async function show(session, index) {
   const page = session.pages[index]
-  const signal = session.abort.signal
-  if (!page || signal.aborted) return
-  session.pendingPage = page.number
+  if (!page || session.abort.signal.aborted) return
+  cancelPaint(session)
+  const controller = new AbortController()
+  const {signal} = controller
+  session.paint = {page:page.number,controller}
   el('next').disabled = el('prev').disabled = true
   const canvas = document.createElement('canvas')
   canvas.setAttribute('aria-label','PDF, sayfa '+page.number)
   canvas.setAttribute('role','img')
   try { await render(session.pdf,page.number,canvas,signal) }
-  catch (err) { if (!signal.aborted) failure(err); return }
-  if (signal.aborted || session.pendingPage !== page.number) return
-  session.pendingPage = null
+  catch (err) {
+    if (signal.aborted) return
+    session.paint = null
+    if (!session.playing) return failure(err)
+    session.failedPage = page.number
+    el('message').textContent = 'Sayfa '+page.number+' gösterilemedi. Notalar çalmaya devam ediyor.'
+    return
+  }
+  if (signal.aborted) return
+  session.paint = null
+  session.failedPage = null
   session.index = index
   el('canvasSlot').replaceChildren(canvas)
   el('kind').textContent = kinds[page.kind]
@@ -135,7 +185,7 @@ async function show(session, index) {
     el('hits').append(hit)
     el('symbols').append(button)
   })
-  if (session.playing && session.marker) follow(session,session.marker)
+  if (session.playing) paintPlaying(session)
   else if (page.chords.length) selectChord(session,page,0)
 }
 
@@ -150,8 +200,11 @@ function present(session,result) {
   el('symbols').closest('.grid').classList.toggle('solo',session.pages.every(p=>!p.chords.length))
   session.xml = xml
   session.engine = {state,notes,bars,unread,notices}
+  // Copyist can count one onset for several printed notes. Keep the raw
+  // engine count in the diagnostic report and count written notes in the UI.
+  const written = result.score?.measures.reduce((sum,m)=>sum+m.notes.length,0)
   el('summary').textContent = state === 'ready'
-    ? bars+' ölçü ve '+notes+' nota okundu. '+(session.preview.markers.length
+    ? bars+' ölçü ve '+written+' nota okundu. '+(session.preview.markers.length
       ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
   el('problems').hidden = !(unread.length || notices.length)
@@ -231,24 +284,27 @@ function audioError(session) {
 function finishScore(session) {
   if (current !== session) return
   session.playing = false
-  session.marker = null
+  cancelPaint(session)
+  session.marker = session.frame = null
+  session.failedPage = null
+  clearPointers(session)
+  measureLabel()
   el('play').textContent = 'Notaları dinle'
   el('next').disabled = session.index === session.pages.length-1
   el('prev').disabled = !session.index
-  el('symbols').querySelector('[aria-current]')?.removeAttribute('aria-current')
   el('tracking').textContent = session.preview?.markers.length ? 'Akor takibi hazır' : ''
 }
 el('play').onclick = () => {
   const session = current
   if (session.playing) return stopAll()
   stop('audition')
+  cancelPaint(session)
   session.playing = true
-  el('marker').hidden = true
-  el('symbols').querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false')
+  clearPointers(session)
   el('next').disabled = el('prev').disabled = true
   el('play').textContent = 'Durdur'
   el('message').textContent = ''
-  playScore(session.preview,marker=>follow(session,marker),()=>finishScore(session))
+  playScore(session.preview,(marker,frame)=>follow(session,marker,frame),()=>finishScore(session))
     .catch(()=>{ finishScore(session); audioError(session) })
 }
 read()

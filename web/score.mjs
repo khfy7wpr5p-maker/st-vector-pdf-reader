@@ -1,3 +1,5 @@
+import { locate } from './positions.mjs'
+
 // MusicXML clock in quarter notes. Never schedule a <harmony> as an audible note.
 const EPS = 1e-6
 const keys = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}
@@ -34,7 +36,9 @@ function readBar(measure) {
       if (el.querySelector('grace')) continue
       const octave = text(el,'octave')
       const pitch = /^[0-9]$/.test(octave) ? 12*(Number(octave)+1)+keys[text(el,'step')]+Number(text(el,'alter') ?? '0') : NaN
-      row.push({op,pitch:el.querySelector('rest') ? null : pitch,
+      const spelling = text(el,'step')?.toLowerCase() +
+        ({'-2':'ff','-1':'f','0':'','1':'s','2':'ss'}[text(el,'alter') ?? '0']) + octave
+      row.push({op,spelling,pitch:el.querySelector('rest') ? null : pitch,
         duration:Number(text(el,'duration')),chord:!!el.querySelector('chord'),
         voice:text(el,'voice') ?? '1',staff:text(el,'staff') ?? '1',
         tieStart:!!el.querySelector('tie[type="start"]'),tieStop:!!el.querySelector('tie[type="stop"]')})
@@ -63,7 +67,7 @@ function placeNote(item,start,duration,part,events) {
   return true
 }
 
-function timeBar(row,part,out,measure) {
+function timeBar(row,part,out,measure,bar) {
   let cursor = 0, previous = null, length = 0, written = false
   for (const item of row) {
     if (item.op === 'divisions') {
@@ -83,6 +87,13 @@ function timeBar(row,part,out,measure) {
     if (item.op === 'note') {
       const at = item.chord ? previous : cursor
       if (at == null || !placeNote(item,out.end+at,lengthQ,part,out.events)) return null
+      const staff = part.index + '/' + (item.staff ?? '1')
+      bar.staves.add(staff)
+      // Retain printed segments separately: a tie can cross a system or a page.
+      if (item.pitch !== null) bar.notes.push({
+        staff, voice:item.voice ?? '1', pitch:item.pitch, spelling:item.spelling,
+        start:out.end+at, duration:lengthQ,
+      })
       written = true
       length = Math.max(length,at+lengthQ)
       previous = at
@@ -98,14 +109,17 @@ function timeBar(row,part,out,measure) {
   return length
 }
 
-export function timeline(parts) {
+export function timeline(parts, labels = []) {
   if (!parts.length || parts.some(part=>part.length !== parts[0].length)) return null
-  const clock = parts.map(()=>({divisions:null,ties:new Map()}))
-  const out = {events:[],markers:[],gaps:[],end:0}
+  const clock = parts.map((_,index)=>({index,divisions:null,ties:new Map()}))
+  const out = {events:[],markers:[],gaps:[],measures:[],end:0}
   for (let i=0; i<parts[0].length; i++) {
-    const lengths = parts.map((part,p) => timeBar(part[i],clock[p],out,i+1))
+    const bar = {id:labels[i] ?? String(i+1),start:out.end,staves:new Set(),notes:[]}
+    const lengths = parts.map((part,p) => timeBar(part[i],clock[p],out,i+1,bar))
     if (lengths.some(n=>n === null || Math.abs(n-lengths[0]) > EPS)) return null
     out.end += lengths[0]
+    bar.end = out.end
+    out.measures.push(bar)
     if (out.end > 1800 || out.events.length > 20000) return null
   }
   if (!out.events.length || clock.some(part=>part.ties.size)) return null
@@ -126,13 +140,19 @@ export function compareEvidence(pages,markers,gaps) {
 export function inspectScore(result,pages) {
   if (!result.xml) return result
   const doc = new DOMParser().parseFromString(result.xml,'application/xml')
-  const parts = [...doc.querySelectorAll('score-partwise > part')].map(part =>
-    [...part.querySelectorAll('measure')].map(readBar))
-  const score = doc.querySelector('transpose, octave-shift, unpitched') ? null : timeline(parts)
+  const rows = [...doc.querySelectorAll('score-partwise > part')].map(part =>
+    [...part.querySelectorAll('measure')])
+  const labels = rows[0]?.map((m,i) => {
+    const id = m.getAttribute('number')
+    return id && rows.every(r => r[i]?.getAttribute('number') === id) ? id : ''
+  })
+  const score = doc.querySelector('transpose, octave-shift, unpitched') ? null :
+    timeline(rows.map(row=>row.map(readBar)),labels)
   const {notes,bars} = result
   if (!score || score.markers.some(m=>m.start >= score.end)) {
     return {state:'review',notes,bars,notices:['Nota zamanlaması veya ses yüksekliği desteklenmiyor.']}
   }
+  score.frames = locate(score,result.layout,pages)
   const notices = compareEvidence(pages,score.markers,score.gaps)
   if (notices.length) {
     return {state:'review',notes,bars,notices,
