@@ -26,7 +26,7 @@ Nota başları kesin eşleşmiyorsa yalnız doğrulanmış ölçü çerçeveleni
 
 ## VPR-03C · Yazılı akoru sessizce izle
 
-Çalan notanın yeşil halkası ve yazılı akorun turuncu çerçevesi ayrı güncellenir. PDF’deki akor adı kendiliğinden ses üretmez. Dokunma önizlemesi sürerken notalar çalmaya devam eder.
+Çalan notanın yeşil halkası ve yazılı akorun turuncu çerçevesi ayrı güncellenir. PDF’deki akor adı kendiliğinden ses üretmez. Dokunma önizlemesinde VPR-03D’deki duraklatma davranışı uygulanır.
 
 - MusicXML’deki akorun başlangıcı, o andaki müzikal konum ve geçerli `divisions` değerine göre dörtlüğe çevrilen `offset` ile hesaplanır. Eksi değer ölçü içinde kalıyorsa kullanılabilir. Susun süresi de bu hesaba katılır.
 - Yazı yalnız doğrulanmış sayfa, ölçü ve porteyle eşleştirilir. Kök, akor türü, varsa bas sesi ve aynı portedeki sıra denetlenir. İki aynı akor adı farklı başlangıçlara ve farklı kutulara bağlanabilir. Yatay mesafeden süre hesaplanmaz.
@@ -35,3 +35,15 @@ Nota başları kesin eşleşmiyorsa yalnız doğrulanmış ölçü çerçeveleni
 - Rapor doğrulanmış akorun sayfasını, sistemini, partisini, portesini ve ölçüsünü gösterir. `quarter` eserin, `quarterInMeasure` ölçünün başlangıcından geçen dörtlük sayısıdır. Konumlar sıfırdan başlar. Sayfa, sistem, parti ve ölçü numaraları birden başlar. Tekrar işaretleri açılmaz.
 
 Yeni sentetik sınamada ilk ölçüde Am iki kez yazılıdır. İkinci ölçü Dm ve iki vuruşluk sus ile başlar. N.C. geldiğinde çerçeve kalkar ve sonraki nota duyulur. Testler ayrıca aynı akor sırasının yanlış sayfa veya ölçüde olmasını, geçersiz süreleri ve belirsiz kutuları kapsar.
+
+## VPR-03D · Akoru ayrı dinle ve kaldığın yerden sürdür
+
+Öğretmen çalma sırasında PDF’deki akora veya listedeki karşılığına dokunursa notalar duraklar. Yeşil halka durulan yerde kalır. Turuncu çerçeve seçilen akoru gösterir. Yalnızca o akor 1,4 saniye duyulur. Başka bir akor seçilirse eski ses kesilir ve kayıtlı konum korunur. Klavyede Enter veya boşluk tuşu aynı işlemi başlatır. Yalnızca odaklanmak, sayfa açmak veya vurgunun ilerlemesi akor çalmaz.
+
+- **Devam** önizleme bitince etkinleşir. Notalar ancak düğmeye basıldığında sürer. Uzatma bağıyla tutulan her sesin ve varsa susun kalan süresi korunur. Tekrarlanan akorlar zamana göre ayırt edilir. Partisyonun tekrar işaretleri açılmaz.
+- **Durdur** sesleri keser, kayıtlı konumu siler ve ilk sayfaya döner. Başka PDF açmak da eski sesleri, seçimleri ve geç kalan çizimleri iptal eder.
+- Belirsiz veya desteklenmeyen işaretler ve N.C. akor sesi üretmez ve süren nota çalımını duraklatmaz. Yalnız akor ve söz içeren belgede açık akorları tek tek dinlemek mümkündür. Nota çalma ve MusicXML indirme kapalı kalır.
+
+Çalma zamanı Web Audio saatinden alınır. Duraklatınca henüz başlamamış sesler de iptal edilir. Devam edildiğinde yarım kalan notalar yalnız kalan süre ve ses düzeyiyle yeniden zamanlanır. Aynı anda tek bir ses akışı çalışır. Otomatik takip klavye odağını değiştirmez.
+
+`npm test` ses zamanlamasını, `npm run test:browser` gerçek PDF ve ses olaylarını, odak ve düğme durumlarını denetler. Tarayıcıdaki erişilebilirlik kontrolü fiziksel iPhone ve tablet üzerindeki VoiceOver denemesinden ayrıdır.
