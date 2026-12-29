@@ -15,3 +15,7 @@ opt-level = "s"
 lto = "thin"
 panic = "abort"
 strip = true
+
+# Prepared from the exact revision above by scripts/prepare-copyist.py.
+[patch."https://github.com/fermata-music/copyist"]
+fm-vector = { path = ".copyist/crates/fm-vector" }

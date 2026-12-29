@@ -94,3 +94,62 @@ assert.equal(measures[0].match(/<root-step>A<\/root-step>/g).length,2)
 assert.match(measures[1],/<root-step>D<\/root-step>.*<\/harmony>\s*<note><rest\/><duration>2<\/duration>/)
 assert.match(measures[1],/<kind [^>]*>none<\/kind>/)
 console.log('Verified consecutive identical chords and a chord over a rest followed by N.C.')
+
+// These intentionally tiny generated PDFs contain no source repertoire.
+// Assert the MusicXML used for sound and the independent notehead marks used for tracking.
+function opening(signs, extra={}) {
+  const {reading,marks}=readReview(studyPdf({signs,...extra}))
+  assert.deepEqual([reading.notices,reading.unread],[[],[]])
+  const xml=reading.musicxml
+  const pitches=Array.from(xml.matchAll(/<pitch>(.*?)<\/pitch>/g),([,pitch])=>{
+    const value=field=>pitch.match(new RegExp('<'+field+'>(.*?)</'+field+'>'))?.[1]
+    return [value('step'),Number(value('alter') ?? 0),Number(value('octave'))]
+  })
+  return {key:Number(xml.match(/<fifths>(.*?)<\/fifths>/)?.[1]),pitches,marks:marks.map(m=>m.pitch)}
+}
+
+assert.equal(opening([[75,130,'S'],[86,115,'S']]).key,2)
+const flats=opening([[75,110,'F'],[86,125,'F']])
+assert.equal(flats.key,-2)
+assert.deepEqual(flats.pitches[1],['E',-1,4])
+// A signature can share both heights with the first chord. Its E flat still
+// applies in the next measure, even with separate sharps beside the chord.
+const keyed=opening([[75,110,'F'],[86,125,'F'],[134,110,'W'],[134,125,'W']])
+assert.equal(keyed.key,-2)
+assert.deepEqual(keyed.marks,['a4','bf4','ef5','ef4','d5'])
+const combined=opening([[75,110,'F'],[86,125,'F'],[111,105,'S'],[119,125,'S'],[134,125,'W']])
+assert.equal(combined.key,-2)
+assert.deepEqual(combined.marks,['as4','es5','ef4','d5'])
+// The third sign in a column is equally close to two heads. Preserve the
+// original treatment of this group regardless of PDF paint order.
+for (const ys of [[90,95],[95,90]]) {
+  const heads=[[134,125,'W'],...ys.map(y=>[134,y,'W'])]
+  const control=opening(heads)
+  for (const signs of [
+    [[116,105,'S'],[116,125,'S'],[116,92.5,'F']],
+    [[116,105,'S'],[116,92.5,'F'],[116,125,'S']],
+  ]) assert.deepEqual(opening([...signs,...heads]),control)
+}
+// Later systems can group the key and both note signs in one compact run.
+const compact=opening([[78,110,'F'],[90,125,'F'],[105,105,'S'],[118,125,'S'],[134,125,'W']],{omitTime:true})
+assert.deepEqual(compact,combined)
+// Two imprecise signs both match one head. They do not establish a chord.
+assert.equal(opening([[105,102.6,'S'],[118,107.4,'S']]).marks[0],'a4')
+assert.equal(opening([[116,105,'S']]).marks[0],'as4')
+for (const [symbol,alter,suffix] of [['S',1,'s'],['F',-1,'f']]) {
+  const signs=[[105,105,symbol],[118,125,symbol],[134,125,'W']]
+  const chord=opening(signs,{changes:true})
+  assert.equal(chord.key,0)
+  assert.deepEqual(chord.pitches.slice(0,3),[['A',alter,4],['E',alter,5],['A',alter,4]])
+  assert.deepEqual(chord.marks.slice(0,3),['a'+suffix+'4','e'+suffix+'5','a'+suffix+'4'])
+  const cancelled=opening([...signs,[182,105,'N']],{changes:true})
+  assert.deepEqual(cancelled.pitches.slice(0,3),[['A',alter,4],['E',alter,5],['A',0,4]])
+  assert.equal(cancelled.marks[2],'a4')
+  const reset=opening([...signs,[290,105,'W']])
+  assert.deepEqual(reset.pitches.filter(([step])=>step==='A'),[['A',alter,4],['A',0,4]])
+}
+const column=opening([[116,125,'S'],[116,105,'S']],{stack:true})
+assert.deepEqual(column.marks.slice(0,2),['as4','es5'])
+const wide=opening([[105,105,'S'],[118,125,'S'],[118,95,'S'],[134,95,'W']],{stack:true})
+assert.deepEqual(wide.pitches.slice(0,3),[['F',1,4],['A',1,4],['E',1,5]])
+console.log('Verified opening sharps, flats, naturals, repeats, bar reset and real signatures.')
