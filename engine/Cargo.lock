@@ -102,7 +102,6 @@ dependencies = [
 [[package]]
 name = "fm-score"
 version = "0.2.0"
-source = "git+https://github.com/fermata-music/copyist?rev=8bac1eed9af40f34ad83620416a8b6e4ab33a801#8bac1eed9af40f34ad83620416a8b6e4ab33a801"
 dependencies = [
  "roxmltree",
 ]
@@ -110,7 +109,6 @@ dependencies = [
 [[package]]
 name = "fm-transcribe"
 version = "0.2.0"
-source = "git+https://github.com/fermata-music/copyist?rev=8bac1eed9af40f34ad83620416a8b6e4ab33a801#8bac1eed9af40f34ad83620416a8b6e4ab33a801"
 dependencies = [
  "anyhow",
  "fm-score",
@@ -119,7 +117,6 @@ dependencies = [
 [[package]]
 name = "fm-vector"
 version = "0.2.0"
-source = "git+https://github.com/fermata-music/copyist?rev=8bac1eed9af40f34ad83620416a8b6e4ab33a801#8bac1eed9af40f34ad83620416a8b6e4ab33a801"
 dependencies = [
  "fm-transcribe",
  "hayro-font",

@@ -10,6 +10,7 @@
 - [ ] VPR-02. Copyist'i sabit kaynak sürümü ile ayrı bir Web Worker içinde çağır. Okunamayan ölçü, hatalı XML veya zaman aşımında dışa aktarmayı engelle. Derlenmiş motorun yokluğunu belirt.
 - [ ] VPR-03. Sayfa gezinme, yazılı akor seçimi ve yerel rapor ekle. Masaüstü ile telefon genişliğinde gerçek Chromium ve sentetik PDF ile dene. Farklı belgeye geçişte eski rapor kalmadığını ve dışarı istek gitmediğini doğrula.
 - [ ] VPR-04. Bağımsız referansı bulunan izinli 30 eserle [iki motoru yerel olarak karşılaştır](benchmark.md). Sentetik örnekleri bu sayıya ekleme.
+- [ ] VPR-04A. Satır başındaki ilk akora ait diyez ve bemolleri koru. Aynı dosyalarda değişen ölçüleri denetle.
 - [ ] VPR-05. Gerçek cihaz ve öğretmen değerlendirmesinden sonra sonuçları ayrı kaydet. Uygulama entegrasyonu bu planın dışındadır.
 
 ## VPR-03B · Özgün sayfada nota takibi
@@ -47,3 +48,9 @@ Yeni sentetik sınamada ilk ölçüde Am iki kez yazılıdır. İkinci ölçü D
 Çalma zamanı Web Audio saatinden alınır. Duraklatınca henüz başlamamış sesler de iptal edilir. Devam edildiğinde yarım kalan notalar yalnız kalan süre ve ses düzeyiyle yeniden zamanlanır. Aynı anda tek bir ses akışı çalışır. Otomatik takip klavye odağını değiştirmez.
 
 `npm test` ses zamanlamasını, `npm run test:browser` gerçek PDF ve ses olaylarını, odak ve düğme durumlarını denetler. Tarayıcıdaki erişilebilirlik kontrolü fiziksel iPhone ve tablet üzerindeki VoiceOver denemesinden ayrıdır.
+
+## VPR-04A · Satır başındaki akorun değiştirici işaretleri
+
+İlk akorun önündeki birden çok işaret, her biri aynı anda başlayan ayrı bir nota başıyla açıkça eşleşiyorsa ölçüde kalır. Okuyucunun porte bazında doğruladığı ton donanımı korunur. Bu işlem seslendirme ve görsel takip için kullanılan ortak okuma aşamasındadır. Yazılı akor adlarının davranışı değişmez.
+
+[Motoru hazırlayıp derledikten](benchmark.md#kurulum-ve-çalıştırma) sonra `node tests/wasm.mjs` ile MusicXML ve sayfadaki nota işaretlerini birlikte denetleyin. Örnekler donanımı, akora ait işaretleri, ölçü içindeki tekrarı, natüreli ve sonraki ölçüye geçişi kapsar. Yerel karşılaştırmada aynı PDF ve referans özetlerini kullanın. Derlenen motorun özeti değiştiği için sonuçları yeni bir rapora kaydedin.

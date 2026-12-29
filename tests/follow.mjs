@@ -103,4 +103,19 @@ export async function checkFollowing(page,width,loadPdf) {
   assert.equal(await overlay.count(),0)
   assert.equal(await play.textContent(),'Notaları dinle')
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+
+  // The two written noteheads must light up together and sound at their
+  // altered pitches, without adding chord-symbol accompaniment.
+  for (const [sign,expected] of [['S',[70,77]],['F',[68,75]]]) {
+    await loadPdf(studyPdf({stack:true,signs:[[105,105,sign],[118,125,sign]]}),'ready')
+    const from=await page.evaluate(()=>window.tones.length)
+    await play.click()
+    await checkHeads(page,1,stacked)
+    const tones=await page.evaluate(n=>window.tones.slice(n),from)
+    assert.equal(tones.length,2)
+    assert.equal(tones[0][1],tones[1][1])
+    const midi=tones.map(([hz])=>Math.round(69+12*Math.log2(hz/440)))
+    assert.deepEqual(midi.sort((a,b)=>a-b),expected)
+    await play.click()
+  }
 }
