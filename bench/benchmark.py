@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import tomllib
 
+from checkpoints import Checkpoints, publish
 from runner import AUDIVERIS, ROOT, WASM, pdf_pages, run_engine
 from scores import LIMIT, METRICS, InvalidScore, compare, read_score, require
 
@@ -145,6 +147,14 @@ def versions(exe):
             "machine": platform.machine(), "node": subprocess.check_output(["node", "-v"], text=True).strip()}
 
 
+def resumable_engine(*args, **kwargs):
+    info, bars = run_engine(*args, **kwargs)
+    # The helper can be interrupted by the same Ctrl+C as its parent. No measurement
+    # exists in that case. A completed timeout or PDF rejection is still a result.
+    require(info["status"] != "launch-error", "incomplete-measurement-retry")
+    return info, bars
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -153,11 +163,14 @@ def main():
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--variant", choices=["both", "scan", "digital"], default="both")
     parser.add_argument("--workers", type=int, choices=[1, 2, 3], default=1)
+    parser.add_argument("--resume", action="store_true",
+                        help="Save completed pairs next to the private report and reuse them after interruption")
     args = parser.parse_args()
     os.umask(0o077)
     manifest = args.manifest.resolve()
     output = args.report.resolve()
     require(not output.is_relative_to(ROOT) and not manifest.is_relative_to(ROOT), "use-private-folder")
+    require(not Path(tempfile.gettempdir()).resolve().is_relative_to(ROOT), "private-temp-required")
     require(not output.exists() and args.timeout > 0, "new-output-and-positive-timeout-required")
     raw = manifest.read_bytes()
     jobs = select_jobs(prepare(manifest.parent, json.loads(raw)), args.variant)
@@ -165,15 +178,28 @@ def main():
     require(exe, "audiveris-not-found")
     exe = str(Path(exe).resolve())
     meta = dict(versions(exe), workers=args.workers, timeout=args.timeout, manifest_sha256=digest(raw))
+    progress = Checkpoints(output, jobs, meta, exe, args.variant) if args.resume else None
+
+    def evaluate(item):
+        index, job = item
+        if not progress:
+            return run_pair(job, exe, args.timeout)
+        compute = partial(run_pair, job, exe, args.timeout, run=resumable_engine)
+        return progress.result(index, compute)
+
     rows = []
     with ThreadPoolExecutor(args.workers) as pool:
-        for row in pool.map(lambda job: run_pair(job, exe, args.timeout), jobs):
+        for row in pool.map(evaluate, enumerate(jobs)):
             rows.append(row)
             print(len(rows), len(jobs), row["id"], row["variant"],
                   *(row[e]["status"] for e in ENGINES), flush=True)
     summary = summarize(rows)
-    with output.open("x") as f:
-        json.dump({"meta": meta, "summary": summary, "rows": rows}, f, indent=2, ensure_ascii=False)
+    report = {"meta": meta, "summary": summary, "rows": rows}
+    if progress:
+        publish(output, report)
+    else:
+        with output.open("x") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False)
     print("Full match" if summary["complete"] else "Differences or incomplete coverage")
     return 0 if summary["complete"] else 2
 

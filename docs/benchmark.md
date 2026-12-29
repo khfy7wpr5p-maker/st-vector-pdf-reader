@@ -47,6 +47,20 @@ Her motor ayrı süreçte çalışır. Varsayılan süre sınırı her işlem i�
 
 Çıkış kodu 1 girdi veya ortam hatasını, 2 eksik kapsamı, eksik okumayı veya bir fark bulunduğunu gösterir. Kod 2 durumunda rapor yazılır. 0, 30 eserin istenen tüm kopyalarında karşılaştırılan olayların her iki motorla tam eşleştiğini gösterir. Eski raporun üzerine yazılmaz.
 
+## Kesintiden sonra devam etme
+
+Uzun bir ölçümde baştan itibaren `--resume` kullanın. İş kesilirse aynı komutu aynı özel klasörde yeniden çalıştırın.
+
+```sh
+python3 -B bench/benchmark.py ../ozel/liste.json ../ozel/sonuc.json --resume --workers 3 --timeout 360
+```
+
+İki motor bir PDF üzerinde işini bitirince sonuç hemen `sonuc.json.progress` klasörüne kaydedilir. Sırada daha önce gelen yavaş bir belge diğer sonuçların kaydını geciktirmez. Yeniden başlattığınızda yarım kalan çiftler iki motorla tekrar çalışır. Tamamlanmış ret ve zaman aşımı sonuçları da korunur. Yeni deneme için başka bir rapor adı seçin.
+
+Kaynak listesi, seçilen PDF ve referansların içerikleri, motor sürümleri, karşılaştırma kodu, süre sınırı veya işçi sayısı değiştiğinde eski ölçümler kullanılmaz. OCR verisini de doğrulayabilmek için `TESSDATA_PREFIX` ile kullanılan `eng.traineddata` klasörünü açıkça belirtin. Bozuk kayıtla nihai rapor oluşturulmaz. Bu seçenek yerel Linux dosya sisteminde sabit bağlantı desteği gerektirir.
+
+Ara kayıtlar özel raporla aynı gizlilikte saklanmalıdır. PDF ve MusicXML içerikleri ara kayıtlara girmez. Geçici işlem klasörünü (`TMPDIR`) de depo dışında tutun. Ölçüm yardımcı işlemi kesilirse yarım sonuç kaydedilmez. Nihai raporun üzerine yazılmaz. Seçenek kullanılmadığında ara kayıt oluşturulmaz.
+
 ## Raporu okuma
 
 - `meta` motor sürümünü, Copyist kaynak revizyonunu, derlenmiş WebAssembly dosyasının özetini ve deney ayarlarını taşır. `rows` her belgedeki PDF ve referans özetlerini, iki motorun durumunu, ölçü farklarını ve sayaçlarını içerir.
