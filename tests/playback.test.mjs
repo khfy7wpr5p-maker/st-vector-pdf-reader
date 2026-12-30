@@ -43,6 +43,27 @@ async function clock(t) {
   return {player,ctx,voices,timers,at(time){now=time;for(const fn of [...timers]) fn()}}
 }
 
+test('a delayed timer cannot skip short notes or advance the display to a queued note',async t=>{
+  const {player,voices,at}=await clock(t)
+  const events=[0,.375,.5,.75,2].map(start=>({start,pitch:60,duration:.125}))
+  const shown=[]
+  await player.playScore({events,markers:events,frames:events,end:2.125},
+    (m,f)=>shown.push([m.start,f.start]),noop)
+  const zero=voices[0].startAt
+  at(zero+.125)
+  assert.deepEqual(shown,[[0,0]])
+  // The main thread stalls for 450 ms while the audio clock keeps running.
+  at(zero+.575)
+  assert.deepEqual(shown,[[0,0],[.5,.5]])
+  assert.equal(voices.length,4)
+  for (const [i,voice] of voices.entries()) {
+    close(voice.startAt-zero,events[i].start)
+    close(voice.endAt-voice.startAt,.125)
+  }
+  close(player.pauseScore(),.575)
+  assert.ok(voices[3].endAt<voices[3].startAt)
+})
+
 test('resume keeps the remaining tied duration and restores the correct repeated occurrence',async t=>{
   const {player,voices,at,timers}=await clock(t)
   const score=exercise(), positions=[]
