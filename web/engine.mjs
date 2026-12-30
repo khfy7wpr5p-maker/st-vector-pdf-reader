@@ -23,7 +23,9 @@ export function engineDecision(value, validate = isScore) {
   const {notes,bars,unread,notices} = value
   if (unread.length || notices.length) return {state:'review',notes,bars,unread,notices}
   if (!validate(value.musicxml)) return {state:'rejected'}
-  return {state:'ready',notes,bars,xml:value.musicxml}
+  const result={state:'ready',notes,bars,xml:value.musicxml}
+  if (value.estimatedPickup===true) result.estimatedPickup=true
+  return result
 }
 
 export function convert(bytes, signal) {

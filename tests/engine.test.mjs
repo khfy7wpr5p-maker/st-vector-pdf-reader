@@ -50,3 +50,12 @@ test('missing glyphs and ambiguous or shifted chord labels block export',()=>{
   assert.ok(compareEvidence(printed,[extracted[1],extracted[0],extracted[2]],[]).length)
   assert.ok(compareEvidence([{chords:[{symbol:'Am',review:true}]}],extracted.slice(0,1),[]).length)
 })
+
+test('only an explicit estimate on a validated reading carries the pickup hint', () => {
+  const input={...reading,estimatedPickup:true}
+  assert.equal(engineDecision(input,()=>true).estimatedPickup,true)
+  for(const value of [reading,{...reading,estimatedPickup:'yes'},{...input,notices:['review']}]) {
+    assert.equal(engineDecision(value,()=>true).estimatedPickup,undefined)
+  }
+  assert.equal(engineDecision(input,()=>false).estimatedPickup,undefined)
+})

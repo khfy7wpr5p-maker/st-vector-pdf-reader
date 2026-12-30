@@ -1,0 +1,312 @@
+diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
+index 649d74d..b3a06b7 100644
+--- a/crates/fm-vector/src/read.rs
++++ b/crates/fm-vector/src/read.rs
+@@ -6,2 +6,4 @@ use std::collections::{BTreeMap, BTreeSet};
+
++mod solo;
++
+ use crate::frac::Q;
+@@ -20,2 +22,5 @@ use crate::write::write_voice_across;
+ pub struct Reading {
++    /// The initial whole-rest symbol was timed by spacing, for teacher review.
++    #[cfg_attr(feature = "serde", serde(skip))]
++    pub(crate) estimated_pickup: bool,
+     /// The score as `.fmn` text (docs/transcribing.md).
+@@ -119,2 +124,5 @@ fn refuse(why: impl Into<String>) -> Refusal {
+ struct Carry {
++    estimated_pickup: bool,
++    /// A printed, pitched pickup can confirm another short bar in the same metre.
++    solo_pickup: Option<(Q, crate::times::Time)>,
+     fifths: i32,
+@@ -711,2 +719,3 @@ fn read_pass(
+             si == last_system,
++            all_names.len() == 1,
+             ceiling,
+@@ -1018,2 +1027,3 @@ fn read_pass(
+     Ok(Reading {
++        estimated_pickup: carry.estimated_pickup,
+         fmn: done,
+@@ -2175,2 +2185,3 @@ fn read_system(
+     last_piece: bool,
++    solo_score: bool,
+     ceiling: f64,
+@@ -3767,2 +3778,26 @@ fn read_system(
+     }
++    if solo_score && !continues && !carry.runs.open {
++        let line = solo::Line {
++            events: &per_bar,
++            edges: &edges,
++            styles: &styles,
++            times: bar_times,
++            glyphs: &staff_glyphs[0],
++            staff: &mine[0],
++            size: pg.size,
++        };
++        if first_piece && all_voices.iter().take(4).all(|v| v[0].is_ok()) {
++            if let Some(rest) = line.one_beat_rest() {
++                all_voices[0][0] = Ok(vec![vec![rest]]);
++                carry.estimated_pickup = true;
++            }
++        }
++        line.recover(
++            &mut all_voices,
++            first_piece,
++            &mut carry.solo_pickup,
++            &mut short_bars,
++            &mut free_bars,
++        );
++    }
+     let judged_mid = crate::judge::stamps(&all_voices);
+diff --git a/crates/fm-vector/src/read/solo.rs b/crates/fm-vector/src/read/solo.rs
+new file mode 100644
+index 0000000..40d8b12
+--- /dev/null
++++ b/crates/fm-vector/src/read/solo.rs
+@@ -0,0 +1,231 @@
++//! A single staff has no second staff to confirm a short or extended bar.
++//! Require independent evidence from the engraving and the surrounding bars.
++use super::{bar_len, on_staff_for_time, time_of, voices_of, BarVoices, Ev, Glyph, Staff};
++use crate::frac::Q;
++use crate::staff::Rest;
++use crate::{smufl, times::Time};
++use std::collections::BTreeSet;
++
++type Style = (Option<&'static str>, Option<&'static str>);
++
++pub(super) struct Line<'a> {
++    pub events: &'a [Vec<Vec<Ev>>],
++    pub edges: &'a [f64],
++    pub styles: &'a [Style],
++    pub times: &'a [Time],
++    pub glyphs: &'a [Glyph],
++    pub staff: &'a Staff,
++    pub size: f64,
++}
++
++impl Line<'_> {
++    // Only a clear sequence of printed single notes and rests. No filling
++    // gaps, splitting chords, or deciding between overlapping voices.
++    fn single(&self, b: usize) -> bool {
++        let ev = &self.events[b][0];
++        ev.len() >= 2
++            && ev.iter().any(Ev::is_note)
++            && ev
++                .windows(2)
++                .all(|p| p[1].x - p[0].x > 1.2 * self.staff.sp())
++            && ev.iter().all(|e| {
++                (matches!(e.rest, Rest::Printed(_)) || (e.heads.len() == 1 && e.stem.is_some()))
++                    && e.doubts.is_empty()
++                    && e.tuplets.is_empty()
++                    && e.loose.is_empty()
++                    && e.on_staff.is_none()
++                    && e.tremolo.is_none()
++                    && !e.dots_partial
++                    && e.dots_shared == 0
++            })
++    }
++
++    fn short(&self, b: usize) -> Option<Q> {
++        let ev = &self.events[b][0];
++        if !self.single(b) || ev.iter().any(|e| e.grace.is_some()) {
++            return None;
++        }
++        let len: Q = ev.iter().map(Ev::takes).sum();
++        (len > Q::ZERO && len < bar_len(self.times[b])).then_some(len)
++    }
++
++    fn signature(&self, b: usize) -> Option<f64> {
++        let start = self.events[b][0].first()?.x;
++        let st = self.staff;
++        let digits: Vec<_> = self
++            .glyphs
++            .iter()
++            .filter(|g| {
++                g.x0 >= self.edges[b]
++                    && g.x0 < start
++                    && smufl::is_time(g.code)
++                    && on_staff_for_time(g, st.top(), st.bottom(), st.sp(), self.size)
++            })
++            .collect();
++        if digits.len() != 2 || time_of(&digits).ok()? != self.times[b] {
++            return None;
++        }
++        Some(digits[0].x1.max(digits[1].x1))
++    }
++
++    // A run of small notes between pauses can carry time. Require the
++    // normal-size notes alone to fill the metre, then a printed return to it.
++    fn extended(&self, b: usize) -> Option<Vec<Vec<Ev>>> {
++        let ev = &self.events[b][0];
++        let meter = self.times[b];
++        if !self.single(b)
++            || self.times.get(b + 1) != Some(&meter)
++            || self.signature(b + 1).is_none()
++            || self.styles[b] != (None, None)
++            || ev.iter().any(|e| !e.is_note() || e.grace == Some(true))
++        {
++            return None;
++        }
++        let first = ev.iter().position(|e| e.grace.is_some())?;
++        let last = ev.iter().rposition(|e| e.grace.is_some())?;
++        let pause = |e: &Ev| {
++            e.marks
++                .iter()
++                .any(|m| m.ends_with("fermata") || *m == "-fermatabelow")
++        };
++        let len = bar_len(meter);
++        let total: Q = ev.iter().map(|e| e.dur).sum();
++        if first == 0
++            || first == last
++            || !pause(&ev[first - 1])
++            || !pause(ev.get(last + 1)?)
++            || ev[first..=last].iter().any(|e| e.grace.is_none())
++            || ev.iter().map(Ev::takes).sum::<Q>() != len
++            || total >= len + len
++        {
++            return None;
++        }
++        // voices_of can promote a whole group on evidence for just one
++        // cue. Require each unslashed note to have its own syllable or
++        // the full clearance used by staff::small_note_set_apart.
++        for pair in ev[first..=last + 1].windows(2) {
++            let cue = &pair[0];
++            let spaced = cue.dur >= Q::ONE && pair[1].left() - cue.right() > 3.0 * self.staff.sp();
++            if !cue.sung_small && !spaced {
++                return None;
++            }
++        }
++        let vs = voices_of(
++            ev.clone(),
++            self.staff.sp(),
++            total,
++            Some(self.edges[b + 1]),
++            false,
++        )
++        .ok()?;
++        (vs.len() == 1
++            && vs[0].len() == ev.len()
++            && vs[0].iter().all(|e| e.grace.is_none() && e.is_note()))
++        .then_some(vs)
++    }
++
++    // In 3/4 a centered whole-rest glyph alone says nothing about the
++    // pickup's length. Compare a pre-repeat opening only to a uniform
++    // run of whole rests on the same staff. All distances are in spaces.
++    pub(super) fn one_beat_rest(&self) -> Option<Ev> {
++        if self.styles.first()?.1 != Some("repeat-start") || self.times.len() < 4 {
++            return None;
++        }
++        let sp = self.staff.sp();
++        let end = self.signature(0)?;
++        let opening = (self.edges[1] - end) / sp;
++        let regular = (self.edges[3] - self.edges[2]) / sp;
++        // Empirical spacing for a one-beat pickup, checked against
++        // shorter, dotted, two-beat and full-bar controls. Reject cramped
++        // or stretched systems outside the tested range.
++        if !(8.0..=12.5).contains(&regular) || (opening - 0.5 * regular - 1.75).abs() > 0.12 {
++            return None;
++        }
++        for b in 0..4 {
++            let [e] = self.events[b][0].as_slice() else {
++                return None;
++            };
++            let Rest::Printed(g) = e.rest else {
++                return None;
++            };
++            if g.code != 0xE4E3
++                || e.dur != Q::int(4)
++                || self.times[b] != (3, 4)
++                || !e.doubts.is_empty()
++                || !e.marks.is_empty()
++            {
++                return None;
++            }
++            let right = self.edges[b + 1];
++            let center = (right - (g.x0 + g.x1) * 0.5) / sp;
++            let target = if b == 0 {
++                opening * 0.5 + 0.15
++            } else {
++                regular * 0.5
++            };
++            if (center - target).abs() > 0.12
++                || (b >= 2 && ((right - self.edges[b]) / sp - regular).abs() > 0.12)
++            {
++                return None;
++            }
++        }
++        let mut rest = self.events[0][0][0].clone();
++        rest.dur = Q::ONE;
++        Some(rest)
++    }
++
++    pub(super) fn recover(
++        &self,
++        voices: &mut [BarVoices],
++        first: bool,
++        pickup: &mut Option<(Q, Time)>,
++        short: &mut BTreeSet<usize>,
++        free: &mut BTreeSet<usize>,
++    ) {
++        if first {
++            *pickup = self
++                .short(0)
++                .filter(|_| voices[0][0].as_ref().is_ok_and(|v| v.len() == 1))
++                .map(|p| (p, self.times[0]));
++        }
++        for b in 0..voices.len() {
++            if pickup.is_some_and(|(_, meter)| meter != self.times[b]) {
++                *pickup = None;
++            }
++            if voices[b][0].is_ok() {
++                continue;
++            }
++            if let Some(vs) = self.extended(b) {
++                voices[b][0] = Ok(vs);
++                free.insert(b);
++                short.insert(b);
++                continue;
++            }
++            let Some((lead, meter)) = *pickup else {
++                continue;
++            };
++            if b == 0 {
++                continue;
++            }
++            let whole = bar_len(meter);
++            if self.styles[b] == (Some("double"), None)
++                && self.times.get(b + 1) == Some(&self.times[b])
++                && voices[b + 1][0].is_err()
++                && self.short(b) == Some(whole - lead)
++                && self.short(b + 1) == Some(lead)
++            {
++                for j in [b, b + 1] {
++                    voices[j][0] = Ok(vec![self.events[j][0].clone()]);
++                    short.insert(j);
++                }
++            } else if self.styles[b - 1].0 == Some("repeat-end")
++                && self.short(b) == Some(lead)
++                && self.times[b - 1] == self.times[b]
++                && voices[b - 1][0].is_ok()
++            {
++                voices[b][0] = Ok(vec![self.events[b][0].clone()]);
++                short.insert(b);
++            }
++        }
++    }
++}
+diff --git a/crates/fm-vector/src/review.rs b/crates/fm-vector/src/review.rs
+index 1ab9988..f4bf701 100644
+--- a/crates/fm-vector/src/review.rs
++++ b/crates/fm-vector/src/review.rs
+@@ -1012,3 +1012,3 @@ pub fn reading_json(r: &Reading) -> String {
+     format!(
+-        "{{\"fmn\":{},\"musicxml\":{},\"systems\":{},\"bars\":{},\"notes\":{},\"syllables\":{},\"notices\":{},\"unread\":{unread}}}",
++        "{{\"fmn\":{},\"musicxml\":{},\"systems\":{},\"bars\":{},\"notes\":{},\"syllables\":{},\"notices\":{},\"unread\":{unread}{}}}",
+         js(&r.fmn),
+@@ -1019,3 +1019,4 @@ pub fn reading_json(r: &Reading) -> String {
+         r.syllables,
+-        strs(&r.notices)
++        strs(&r.notices),
++        if r.estimated_pickup { r#","estimatedPickup":true"# } else { "" }
+     )

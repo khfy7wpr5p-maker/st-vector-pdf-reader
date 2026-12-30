@@ -270,6 +270,10 @@ function present(session,result) {
     ? bars+' ölçü ve '+written+' nota okundu. '+(session.tracking
       ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
+  if (state==='ready' && result.estimatedPickup) {
+    el('summary').textContent += ' Başlangıç susu bir dörtlük olarak tahmin edildi. Süreyi kontrol edin.'
+    session.engine.estimatedPickup = true
+  }
   el('problems').hidden = !(unread.length || notices.length)
   const warnings = unread.map(u=>'Ölçü '+u.bar+' · '+u.staff+' · '+u.why).concat(notices)
   for (const warning of warnings.slice(0,50)) {
