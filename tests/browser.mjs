@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs'
 import {once} from 'node:events'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {checkHeads,checkFollowing,checkPrintedTies,holdCanvas} from './follow.mjs'
+import {checkHeads,checkFollowing,checkDoubledPitch,checkPrintedTies,holdCanvas} from './follow.mjs'
 import {examplePdf} from '../web/sample.mjs'
 
 const {chromium} = createRequire(import.meta.url)('playwright')
@@ -124,6 +124,7 @@ try {
       if (width===390) await checkRest(page,loadPdf)
       if (width===1280) await checkEvidence(page)
       await checkFollowing(page,width,loadPdf)
+      await checkDoubledPitch(page,loadPdf)
       await checkPrintedTies(page,loadPdf)
       if (width===390) await checkChordTurn(page,loadPdf)
       if (width===390) await checkPendingPage(page,loadPdf)

@@ -119,10 +119,15 @@ function timeBar(row,part,out,measure,bar) {
       const staff = part.index + '/' + (item.staff ?? '1')
       bar.staves.add(staff)
       // Retain printed segments separately: a tie can cross a system or a page.
-      if (item.pitch !== null) bar.notes.push({
-        staff, voice:item.voice ?? '1', pitch:item.pitch, spelling:item.spelling,
-        start:out.end+at, duration:lengthQ,
-      })
+      if (item.pitch !== null) {
+        const note={staff, voice:item.voice ?? '1', pitch:item.pitch, spelling:item.spelling,
+          start:out.end+at, duration:lengthQ}
+        const first=bar.notes.at(-1)
+        if (item.chord && first?.pitch===note.pitch && first.staff===staff &&
+            first.voice===note.voice && first.start===note.start && first.duration===lengthQ &&
+            first.spelling===note.spelling) note.doubled=true
+        bar.notes.push(note)
+      }
       written = true
       length = Math.max(length,at+lengthQ)
       previous = at

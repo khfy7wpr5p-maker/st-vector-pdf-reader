@@ -6,10 +6,14 @@ import tomllib
 
 ENGINE = Path(__file__).resolve().parents[1] / "engine"
 DEPENDENCY = tomllib.loads((ENGINE / "Cargo.toml").read_text())["dependencies"]["fm-vector"]
-PATCHES = (ENGINE / "patches" / "opening-accidentals.patch", ENGINE / "patches" / "printed-ties.patch")
+PATCHES = (
+    ENGINE / "patches" / "opening-accidentals.patch",
+    ENGINE / "patches" / "printed-ties.patch",
+    ENGINE / "patches" / "beamed-unison.patch",
+)
 CHECKOUT = ENGINE / ".copyist"
 # Git tree of the pinned source with exactly our patches staged.
-PATCHED_TREE = "df715e39cf35b45e44dacfb7206fa20a74d3a45a"
+PATCHED_TREE = "eb139fa8efd121eb53ea51c1f5dcb86c28e4f15b"
 
 
 def git(root, *args):

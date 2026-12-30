@@ -1,0 +1,87 @@
+diff --git a/crates/fm-vector/src/staff.rs b/crates/fm-vector/src/staff.rs
+index 730bba6..e0277bb 100644
+--- a/crates/fm-vector/src/staff.rs
++++ b/crates/fm-vector/src/staff.rs
+@@ -55,2 +55,4 @@ pub struct Ev {
+     pub beam_polys: BTreeSet<usize>,
++    /// A flag can indicate an independent voice on a shared, beamed stem.
++    has_flag: bool,
+     /// Staff places tied on to the next note.
+@@ -78,3 +80,3 @@ pub struct Ev {
+     pub place_of: Vec<i32>,
+-    /// The distinct places, low to high.
++    /// The places, low to high. A doubled pitch in one voice occupies two slots.
+     pub places: Vec<i32>,
+@@ -125,2 +127,3 @@ impl Ev {
+             beam_polys: BTreeSet::new(),
++            has_flag: false,
+             tied: BTreeSet::new(),
+@@ -942,2 +945,3 @@ pub fn read_staff_bar(
+                 .unwrap_or(0);
++            c.has_flag = n > 0 || added > 0;
+             if n > 0 {
+@@ -2177,2 +2181,49 @@ pub fn dots_of_one_voice(
+
++/// A doubled pitch in a run of beamed chords can have a head on either side
++/// of one stem. Only join an isolated pair when the stem sequence by itself
++/// fills the bar. Other unisons keep the reader's independent voices.
++fn doubled_in_run(events: &[Ev], sp: f64, bar_len: Q) -> Option<usize> {
++    let mut close = events.windows(2).enumerate()
++        .filter(|(_, pair)| pair[1].x - pair[0].x < 0.6 * sp);
++    let (i, pair) = close.next()?;
++    let (a, b) = (&pair[0], &pair[1]);
++    if close.next().is_some() || a.stem.is_none() || a.stem != b.stem
++        || a.heads.len() != 1 || b.heads.len() != 1 || a.heads[0].code != b.heads[0].code
++        || a.place_of.len() != 1 || a.place_of != b.place_of
++        || (a.heads[0].x0 - b.heads[0].x0).abs() <= 0.5 * sp
++        || a.beam_polys.is_empty() || a.beam_polys != b.beam_polys
++    {
++        return None;
++    }
++    // A single slur may lead to the next attack from either side of the stem.
++    // Keep its start with the chord. A second or competing slur is ambiguous.
++    match (a.slur_open, b.slur_open) {
++        (0, 0) => {}
++        (1, 0) | (0, 1) if events.get(i + 2)?.slur_close == 1 => {}
++        _ => return None,
++    }
++    // Short ties can lack a curve ID at the destination. A tie to one
++    // of the two heads must never be copied onto the other one.
++    if events[..i].iter().any(|e| e.tied.contains(&a.place_of[0])) {
++        return None;
++    }
++    // Never discard a sign, a tie, or a separate articulation on either head.
++    if pair.iter().any(|e| {
++        !e.accs.is_empty() || !e.tied.is_empty() || !e.curve_ends.is_empty()
++            || !e.fingers.is_empty() || !e.marks.is_empty() || e.dynamic.is_some()
++            || e.has_flag || e.gliss || e.slur_close != 0
++            || !e.before.is_empty() || !e.after.is_empty() || !e.doubts.is_empty()
++    }) {
++        return None;
++    }
++    let chord = |e: &Ev| e.places.len() > 1;
++    let in_run = events.iter().all(|e| {
++        e.is_note() && e.grace.is_none() && e.on_staff.is_none() && e.tremolo.is_none()
++            && e.up == a.up && e.dur == a.dur && !e.beam_polys.is_empty()
++            && !e.dots_partial && e.dots_shared == 0 && e.tuplets.is_empty() && e.loose.is_empty()
++    });
++    (in_run && events[..i].iter().any(chord) && events[i + 2..].iter().any(chord)
++        && total(events) - b.takes() == bar_len).then_some(i)
++}
++
+ /// One voice, or two (notes sounding at once that are not one chord). In two, the upper voice
+@@ -2181,3 +2232,3 @@ pub fn dots_of_one_voice(
+ pub fn voices_of(
+-    events: Vec<Ev>,
++    mut events: Vec<Ev>,
+     sp: f64,
+@@ -2187,2 +2238,9 @@ pub fn voices_of(
+ ) -> Res<Vec<Vec<Ev>>> {
++    if let Some(i) = doubled_in_run(&events, sp, bar_len) {
++        let other = events.remove(i + 1);
++        events[i].slur_open += other.slur_open;
++        events[i].heads.extend(other.heads);
++        events[i].place_of.extend(other.place_of);
++        events[i].places.extend(other.places);
++    }
+     // small notes after every note of the bar: a resting voice's cue notes if the bar reads so,

@@ -120,6 +120,34 @@ export async function checkFollowing(page,width,loadPdf) {
   }
 }
 
+export async function checkDoubledPitch(page,loadPdf) {
+  const play=page.locator('#play')
+  for (const unison of [{flag:true},{incoming:true}]) {
+    await loadPdf(studyPdf({unison}),'ready')
+    assert.ok(await play.isEnabled())
+  }
+  await loadPdf(studyPdf({unison:{slur:true}}),'ready')
+  const before=await page.evaluate(()=>window.tones.length)
+  await play.click()
+  await page.waitForFunction(()=>document.querySelector('#measure').textContent==='Ölçü 2',
+    null,{timeout:6000})
+  // Observe the two displaced heads together, then the following single head.
+  await page.waitForFunction(()=>{
+    const canvas=document.querySelector('canvas').getBoundingClientRect()
+    const heads=document.querySelectorAll('#noteOverlay .note-head')
+    return heads.length===2 && (heads[0].getBoundingClientRect().x-canvas.x)*600/canvas.width>280
+  },null,{timeout:2200})
+  await checkHeads(page,2,[[298,125],[310,125]])
+  await checkHeads(page,2,[[326,120]])
+  const tones=await page.evaluate(i=>window.tones.slice(i).map(([hz,t],j)=>
+    ({hz,start:t-window.tones[i][1],length:window.ends[i+j]-t})),before)
+  const pair=tones.filter(t=>Math.abs(t.start-5)<.05)
+  assert.equal(pair.length,2)
+  assert.equal(pair[0].hz,pair[1].hz)
+  assert.ok(pair.every(t=>Math.abs(t.length-.5)<.05))
+  await play.click()
+}
+
 export async function checkPrintedTies(page,loadPdf) {
   const play=page.locator('#play')
   for (const ties of [{phrase:true},{kind:'voices',gap:'rest'},{kind:'voices',gap:'forward'}]) {
