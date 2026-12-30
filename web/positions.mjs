@@ -64,7 +64,8 @@ export function staffMap(measure,bar) {
 }
 
 // Align written segments, not sounding events: ties have a head on each side.
-// Only resolve repeated pitches by rank if both sequences are strictly ordered.
+// Repeats follow horizontal order. A written unison has two simultaneous
+// heads one head-width apart on the same staff line or space.
 function matchHeads(measure, bar, marks, page) {
   if (marks.length!==measure.notes.length) return
   const sources=staffMap(measure,bar)
@@ -90,7 +91,12 @@ function matchHeads(measure, bar, marks, page) {
     positions.sort((a,b)=>a.x-b.x)
     for (const [i,note] of seq.entries()) {
       const pos=positions[i]
-      if (i && (note.start-seq[i-1].start<=EPS || pos.x-positions[i-1].x<=EPS)) return
+      if (i && pos.x-positions[i-1].x<=EPS) return
+      if (i && note.start-seq[i-1].start<=EPS) {
+        const prev=positions[i-1], gap=(pos.x-prev.x)/pos.space
+        if (!note.doubled || seq[i-1].doubled || gap<.8 || gap>1.8 ||
+            Math.abs(pos.y-prev.y)>.2*pos.space || pos.spelling!==prev.spelling) return
+      }
       if (note.spelling && note.spelling!==pos.spelling) return
       if (!Number.isFinite(pos.duration) || Math.abs(pos.duration-note.duration)>EPS) return
       spans.push({start:note.start,end:note.start+note.duration,pos,staff:note.staff})

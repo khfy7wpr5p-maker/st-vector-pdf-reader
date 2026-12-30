@@ -12,6 +12,7 @@
 - [ ] VPR-04. Bağımsız referansı bulunan izinli 30 eserle [iki motoru yerel olarak karşılaştır](benchmark.md). Sentetik örnekleri bu sayıya ekleme.
 - [ ] VPR-04A. Satır başındaki ilk akora ait diyez ve bemolleri koru. Aynı dosyalarda değişen ölçüleri denetle.
 - [ ] VPR-04B. Çok sesli yazıda bas notasına ait uzatma bağlarını koru. Bağlı ses sürerken takibin sonraki nota başına geçtiğini denetle.
+- [ ] VPR-04C. Ortak sapta aynı perdeyi gösteren iki nota başını, çevredeki ritim ve akorlar destekliyorsa tek ses hattında koru.
 - [ ] VPR-05. Gerçek cihaz ve öğretmen değerlendirmesinden sonra sonuçları ayrı kaydet. Uygulama entegrasyonu bu planın dışındadır.
 
 ## VPR-03B · Özgün sayfada nota takibi
@@ -63,3 +64,9 @@ Yeni sentetik sınamada ilk ölçüde Am iki kez yazılıdır. İkinci ölçü D
 Sonraki ölçü tek sese düştüğünde Copyist bası ikinci sesten birinci sese geçirebilir. Çalıcı, aynı partide ve portede iki sesten tek sese geçişi yalnızca ölçü çizgisinde kabul eder. Bağın iki işareti, yazılı perde ve zamanlar uyuşmalıdır. MusicXML ve sayfadaki nota başları özgün ses numaralarını korur.
 
 `node tests/wasm.mjs` ses süresini belirleyen `tie` ile yazılı bağı gösteren `tied` işaretlerini denetler. Araya başka bir bas notası, sus veya boşluk giren örnekler yanlış uzatma bağını sınar. `npm run test:browser` üç kez yazılmış beş sesli akorda her sesin yalnız bir kez başladığını ve halkaların sonraki ölçüye taşındığını doğrular. Üst sesin aynı perdeyi ayrıca çaldığı örnekler, sonraki ölçüde bir ve iki sesle denenir. Özel karşılaştırmada bir bağın başlangıcı ve bitişi iki ayrı işaret olarak sayılır.
+
+## VPR-04C · Aynı sapta iki ünison nota
+
+Bir gitar akorunda iki tel aynı sesi verebilir. Bu durumda iki nota başı aynı sapın iki yanında durabilir. Okuyucu, eşit süreli ve kirişli bir dizide bu çiftin her iki yanında başka akorlar arar. Ortak sapı bir kez saydığında ölçü tam doluyorsa ve çelişen bir işaret yoksa iki notayı aynı ses hattına yazar. Sonraki notaya giden ifade bağını korur. Ayrı sap, ek nota kuyruğu veya tek nota başına gelen uzatma bağı varsa mevcut ses ayrımını sürdürür.
+
+`node tests/wasm.mjs` iki nota başının MusicXML’de aynı ses ve sürede kaldığını, ikinci notada `<chord/>` bulunduğunu ve ifade bağının uzatma bağına dönüşmediğini denetler. `npm run test:browser` iki sesin aynı anda başladığını ve işaretlerin birlikte görünüp sonraki notaya geçtiğini sınar. Yazım, süre veya konumlar uyuşmadığında okuyucu yalnız ölçüyü vurgular.

@@ -3,7 +3,7 @@
 import {examplePdf} from '../web/sample.mjs'
 import {drawTies} from './tie-pdf.mjs'
 
-export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, signs, ties, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
+export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, signs, ties, unison, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
   const source=new TextDecoder().decode(examplePdf({symbols}))
   const objects=Array.from(source.matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),m=>m[1])
   const template=objects[2]
@@ -11,6 +11,7 @@ export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, s
   if (textOnly) music='BT /T 20 Tf 85 150 Td (Am   Em   Dm) Tj ET\nBT /T 16 Tf 85 100 Td (Practice text) Tj ET'
   if (changes) music=addChanges(objects,music)
   if (ties) music=drawTies(objects,music,ties)
+  if (unison) music=addUnison(objects,music,unison)
   if (omitTime) music=music.replace(/^BT \/M 40 Tf 84 \d+ Td \(4\) Tj ET\n/gm,'')
   if (stack) music=music.replace('134 105 Td (W) Tj ET',
     '134 105 Td (W) Tj ET\nBT /M 40 Tf 134 125 Td (W) Tj ET')
@@ -34,6 +35,37 @@ export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, s
   }
   return new TextEncoder().encode(bytes+xref+'trailer\n<< /Size '+(objects.length+1)+
     ' /Root 1 0 R >>\nstartxref\n'+bytes.length+'\n%%EOF\n')
+}
+
+// Original beamed exercise. Two heads on opposite sides of one stem sound together.
+function addUnison(objects,music,{chords=true,second=false,reverse=false,slur=false,flag=false,incoming=false}={}) {
+  const stream=text=>'<< /Length '+text.length+' >>\nstream\n'+text+'\nendstream'
+  const cmap=objects[9].split('\nstream\n')[1].split('\nendstream')[0]
+  objects[9]=stream(cmap.replace('3 beginbfchar','5 beginbfchar <58> <E0A4> <59> <E240>'))
+  objects[5]=objects[5].replace('/whole 9 0 R','/whole 9 0 R /black 12 0 R /flag 13 0 R')
+    .replace('87 /whole]','87 /whole /black /flag]').replace('/LastChar 87','/LastChar 89')
+    .replace('440]','440 300 300]')
+  objects.push(stream('300 0 d0 0 0 m 0 155 300 155 300 0 c 300 -155 0 -155 0 0 c f'))
+  objects.push(stream('300 0 d0 0 0 m 20 -220 370 -222 213 -625 c 310 -290 66 -250 0 -240 c f'))
+  const lines=[]
+  const xs=[104,120,136,164,180,196,212,228]
+  const head=(x,y)=>'BT /M 40 Tf '+x+' '+y+' Td (X) Tj ET'
+  for(const [i,x] of xs.entries()) {
+    const y=i===2||(incoming&&i===1) ? 105 : 110
+    const heads=[head(x,y)]
+    if (i===2) heads.push(head(x+12,second ? y+5 : y))
+    if (chords&&(i===0||i===6)) heads.push(head(x,125))
+    lines.push(...(reverse?heads.reverse():heads))
+    lines.push((x+12)+' '+y+' m '+(x+12)+' 157 l S')
+    if (i%2===1) {
+      const a=xs[i-1]+11.6,b=x+12.4
+      lines.push(a+' 155 m '+b+' 155 l '+b+' 159 l '+a+' 159 l h f')
+    }
+  }
+  if (slur) lines.push('143 97 m 152 86 161 89 170 102 c 161 91 152 88 143 97 c f')
+  if (flag) lines.push('BT /M 40 Tf 148 157 Td (Y) Tj ET')
+  if (incoming) lines.push('130 99 m 133 95 137 95 140 99 c 137 96 133 96 130 99 c f')
+  return music.replace('BT /M 40 Tf 290 90 Td (W) Tj ET','q 1 0 0 1 156 0 cm\n'+lines.join('\n')+'\nQ')
 }
 
 // The test font has unused slots for F (flat), N (natural) and S (sharp).

@@ -201,3 +201,39 @@ for (const low of [40,35]) {
   assert.equal(countStarts(written),10)
 }
 console.log('Verified printed ties across a crossing voice and on low ledger notes, with slur and re-attack controls.')
+
+function beamedBar(unison) {
+  const {reading,marks}=readReview(studyPdf({unison}))
+  assert.deepEqual([reading.bars,reading.unread,reading.notices],[3,[],[]])
+  const bar=reading.musicxml.match(/<measure [\s\S]*?<\/measure>/g)[1]
+  const notes=Array.from(bar.matchAll(/<note>(.*?)<\/note>/g),m=>m[1])
+  const heads=marks.filter(m=>m.bar==='2')
+  assert.equal(heads.length,notes.length)
+  return {bar,notes,heads}
+}
+// Isolated unisons still need independent voices without a surrounding chord pattern.
+assert.match(beamedBar({chords:false}).bar,/<backup>/)
+// A separate flag on the beamed stem signals an independent voice.
+assert.match(beamedBar({flag:true}).bar,/<backup>/)
+// A short incoming tie lands on one head only, even without a curve ID.
+const incoming=beamedBar({incoming:true}).bar
+assert.match(incoming,/<backup>/)
+assert.deepEqual(incoming.match(/<tie type="\w+"/g)?.sort(),['<tie type="start"','<tie type="stop"'])
+for (const settings of [{second:true},{},{reverse:true},{slur:true},{slur:true,reverse:true}]) {
+  const {bar,notes,heads}=beamedBar(settings)
+  assert.equal(notes.length,11)
+  assert.doesNotMatch(bar,/<backup>|<forward>|<voice>2<\/voice>/)
+  assert.ok(notes.every(n=>n.includes('<voice>1</voice>')&&n.includes('<duration>1</duration>')))
+  assert.deepEqual(notes.flatMap((n,i)=>n.includes('<chord')?[i]:[]),[1,4,9])
+  const pitch=n=>n.match(/<pitch>(.*?)<\/pitch>/)[1]
+  assert.equal(pitch(notes[3])===pitch(notes[4]),!settings.second)
+  if (settings.slur) {
+    assert.match(notes[3],/<slur [^>]*type="start"/)
+    assert.match(notes[5],/<slur [^>]*type="stop"/)
+    assert.equal(bar.match(/<slur /g).length,2)
+    assert.doesNotMatch(bar,/<tie /)
+  }
+  const pair=heads.filter(h=>h.pitch==='a4')
+  assert.deepEqual(pair.map(h=>h.at[0]).sort((a,b)=>a-b),settings.second?[298]:[298,310])
+}
+console.log('Verified a beamed unison keeps both heads in one voice and an isolated pair stays separate.')

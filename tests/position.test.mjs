@@ -44,6 +44,22 @@ test('missing, conflicting or ambiguous heads only highlight the verified measur
   assert.deepEqual(frames([n(),n(69,2,{chord:true})],[mark(40),mark(42)])[0].heads,[])
   assert.deepEqual(frames([n()],[mark(40)],{questions:[{bars:['1']}]})[0].heads,[])
 })
+
+test('a doubled chord pitch lights both distinct heads, then advances to the repeat',()=>{
+  const pair=[n(),n(69,2,{chord:true})]
+  const result=frames([...pair,n()],[mark(80),mark(52),mark(40)])
+  assert.deepEqual(result.map(f=>f.heads.map(h=>h.x)),[[40,52],[80]])
+  const regular=[mark(40),mark(52)]
+  for(const [row,marks] of [
+    [[n(),n(69,2,{voice:'2',chord:true})],regular],
+    [[n(),{op:'backup',duration:2},n()],regular],
+    [[n(),n(69,4,{chord:true})],[mark(40),mark(52,'a4',{length:'2'})]],
+    [[...pair,n(69,2,{chord:true})],[...regular,mark(64)]],
+    [pair,[mark(40),mark(52,'a4',{at:[52,60]})]],
+    [pair,[mark(40),mark(68)]],
+    [pair,[mark(40),mark(40)]],
+  ]) assert.equal(frames(row,marks)[0].barOnly,true)
+})
 test('unknown pages, ambiguous measures or incompatible layouts never guess a position',()=>{
   for (const bars of [[],[bar('2')],[bar(),bar()],[bar('1',1)],[{...bar(),frame:[200,80,20,40]}]]) {
     assert.equal(frames([n()],[mark(40)],{bars})[0]?.page,undefined)
