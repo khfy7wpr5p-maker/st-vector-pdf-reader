@@ -181,3 +181,23 @@ export async function checkPrintedTies(page,loadPdf) {
     await play.click()
   }
 }
+
+// Keep the estimate visible to the teacher and local to the open PDF.
+export async function checkSoloRhythm(page,loadPdf) {
+  const load=(kind,options={},state='ready')=>loadPdf(studyPdf({solo:{kind,...options}}),state)
+  const summary=page.locator('#summary')
+  await load('opening')
+  assert.match(await summary.textContent(),/Başlangıç susu bir dörtlük olarak tahmin edildi/)
+  assert.ok(await page.locator('#xml').isEnabled())
+  await load('opening',{width:90})
+  assert.doesNotMatch(await summary.textContent(),/tahmin edildi/)
+  await load('split')
+  assert.match(await summary.textContent(),/6 ölçü ve 15 nota/)
+  assert.ok(await page.locator('#play').isEnabled())
+  await load('extension')
+  assert.match(await summary.textContent(),/3 ölçü ve 11 nota/)
+  assert.ok(await page.locator('#xml').isEnabled())
+  await load('extension',{noReturn:true},'review')
+  assert.ok(await page.locator('#play').isDisabled())
+  assert.ok(await page.locator('#xml').isDisabled())
+}

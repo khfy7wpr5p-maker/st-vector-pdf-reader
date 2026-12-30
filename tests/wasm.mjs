@@ -237,3 +237,55 @@ for (const settings of [{second:true},{},{reverse:true},{slur:true},{slur:true,r
   assert.deepEqual(pair.map(h=>h.at[0]).sort((a,b)=>a-b),settings.second?[298]:[298,310])
 }
 console.log('Verified a beamed unison keeps both heads in one voice and an isolated pair stays separate.')
+
+function soloBars(kind,options={}) {
+  const {reading,marks}=readReview(studyPdf({solo:{kind,...options}}))
+  const bars=reading.musicxml.match(/<measure [\s\S]*?<\/measure>/g)
+  const lengths=bars.map(bar=>Array.from(bar.matchAll(/<duration>(\d+)<\/duration>/g),
+    d=>Number(d[1])).reduce((a,b)=>a+b,0))
+  return {bars,lengths,unread:reading.unread.map(u=>u.bar),notes:reading.notes,marks,estimated:reading.estimatedPickup}
+}
+const split=soloBars('split')
+assert.deepEqual(split.unread,[],'split phrase and the pickup after a repeat')
+assert.deepEqual(split.lengths,[2,2,2,4,2,4])
+assert.equal(split.notes,15)
+assert.match(split.bars[1],/<rest\s*\/>/)
+assert.match(split.bars[3],/<repeat direction="backward"/)
+assert.deepEqual(soloBars('split',{plain:true}).unread,[1,2])
+assert.deepEqual(soloBars('split',{thin:true}).unread,[1,2])
+assert.deepEqual(soloBars('split',{noRepeat:true}).unread,[4])
+assert.deepEqual(soloBars('split',{missing:true}).unread,[1,2,4])
+assert.deepEqual(soloBars('split',{full:true}).unread,[2,3,5])
+const extension=soloBars('extension')
+assert.deepEqual(extension.unread,[],'timed small notes between two fermatas')
+assert.deepEqual(extension.lengths,[3,5,3])
+assert.equal(extension.notes,11)
+assert.equal(extension.marks.filter(m=>m.bar==='2').length,5)
+assert.equal(extension.bars[1].match(/<fermata/g).length,2)
+assert.doesNotMatch(extension.bars[1],/<grace|<backup|<forward/)
+// A widely spaced first cue cannot give a close grace note its own beat.
+for(const options of [{close:true},{onePause:true},{normal:true},{noReturn:true}]) {
+  assert.deepEqual(soloBars('extension',options).unread,[2])
+}
+const pickup=soloBars('opening')
+assert.deepEqual(pickup.lengths,[1,3,3,3,3],'short opening rest')
+assert.equal(pickup.estimated,true)
+assert.match(pickup.bars[0],/implicit="yes"/)
+assert.match(pickup.bars[0],/<rest\s*\/>/)
+for(const options of [{width:90},{width:59},{width:71},{offset:9},{uneven:true},{noRepeat:true}]) {
+  const full=soloBars('opening',options)
+  assert.equal(full.lengths[0],3)
+  assert.ok(!full.estimated)
+}
+console.log('Verified split phrases, a metrical extension and a short opening rest with controls.')
+
+// A numbered volta starts above the staff. Its hook is not a missing note.
+for (const hook of ['volta','unnumbered','bare','extra']) {
+  const pdf=studyPdf({solo:{kind:'opening',hook}})
+  const {reading,marks,questions}=readReview(pdf)
+  assert.equal(reading.notes,3)
+  assert.equal(marks.length,3)
+  const flagged=questions.some(q=>q.kind==='ink' && q.bars.includes('4'))
+  assert.equal(flagged,hook!=='volta',hook)
+}
+console.log('Verified a numbered ending keeps note tracking while stray stems stay flagged.')

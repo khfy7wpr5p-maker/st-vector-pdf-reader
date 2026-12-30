@@ -1,5 +1,8 @@
 // The melody and a requested chord share a clock, but only one can sound.
 let audio, active
+// Queue sound across short main-thread stalls. The display still follows
+// currentTime, and stopAll cancels every queued source on pause or audition.
+const lookaheadSeconds = .75
 
 export function stopAll() {
   const session = active
@@ -59,7 +62,7 @@ async function begin(channel,score,follow,onEnd,from) {
         onEnd()
         return
       }
-      while (score.events[note]?.start <= t+.2) {
+      while (score.events[note]?.start <= t+lookaheadSeconds) {
         const item = score.events[note++]
         if (item.start+item.duration>from) schedule(session,item)
       }

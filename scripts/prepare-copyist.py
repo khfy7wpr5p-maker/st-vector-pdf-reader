@@ -10,10 +10,11 @@ PATCHES = (
     ENGINE / "patches" / "opening-accidentals.patch",
     ENGINE / "patches" / "printed-ties.patch",
     ENGINE / "patches" / "beamed-unison.patch",
+    ENGINE / "patches" / "solo-rhythm.patch",
 )
 CHECKOUT = ENGINE / ".copyist"
 # Git tree of the pinned source with exactly our patches staged.
-PATCHED_TREE = "eb139fa8efd121eb53ea51c1f5dcb86c28e4f15b"
+PATCHED_TREE = "3af7d46c3f028e5a6e121791472c10410bab85e7"
 
 
 def git(root, *args):

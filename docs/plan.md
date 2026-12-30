@@ -70,3 +70,16 @@ Sonraki ölçü tek sese düştüğünde Copyist bası ikinci sesten birinci ses
 Bir gitar akorunda iki tel aynı sesi verebilir. Bu durumda iki nota başı aynı sapın iki yanında durabilir. Okuyucu, eşit süreli ve kirişli bir dizide bu çiftin her iki yanında başka akorlar arar. Ortak sapı bir kez saydığında ölçü tam doluyorsa ve çelişen bir işaret yoksa iki notayı aynı ses hattına yazar. Sonraki notaya giden ifade bağını korur. Ayrı sap, ek nota kuyruğu veya tek nota başına gelen uzatma bağı varsa mevcut ses ayrımını sürdürür.
 
 `node tests/wasm.mjs` iki nota başının MusicXML’de aynı ses ve sürede kaldığını, ikinci notada `<chord/>` bulunduğunu ve ifade bağının uzatma bağına dönüşmediğini denetler. `npm run test:browser` iki sesin aynı anda başladığını ve işaretlerin birlikte görünüp sonraki notaya geçtiğini sınar. Yazım, süre veya konumlar uyuşmadığında okuyucu yalnız ölçüyü vurgular.
+
+## VPR-04D · Tek sesli eserlerde eksik ve uzayan ölçüler
+
+Okuyucu, tek porteli eserde ölçüleri önce normal kurallarla çözer. Sürelerin uyuşmadığı iki özel durumda yazılı notaları yeniden değerlendirir.
+
+- **Kısa ölçüler.** Çift çizginin ayırdığı iki bölüm bir tam ölçüyü doldurmalı. İkinci bölümün süresi, eserin notalarla yazılı eksik girişinin süresiyle eşleşmeli. Tekrarın bitiminden sonra başlayan kısa bölüm için de aynı giriş süresi aranır. Ölçü birimi değiştiğinde bu bilgi bırakılır.
+- **Uzayan ölçü.** İki puandorg arasındaki küçük notalar ancak okuyucu bunlara bağımsız süre verebiliyorsa hesaba katılır. Her küçük notanın altında kendi hecesi olmalı veya nota en az bir dörtlük uzunluğunda olup ardından üç porte aralığından fazla boşluk gelmeli. Normal boydaki notalar tek başına ölçüyü doldurmalı ve sonraki ölçüde aynı zaman işareti yeniden basılmış olmalı. Okuyucu seslerin gerçek sürelerini korur. PDF’de görünmeyen yeni bir zaman işareti eklemez.
+
+**Başlangıç susu bir tahmindir.** 3/4’lük bir eserin başında tekrar işaretinden önceki tam ölçü susunun süresi işaretten tek başına anlaşılamaz. Okuyucu ilk ölçünün kullanılabilir genişliğini aynı satırda arkasından gelen üç düzenli sus ölçüsüyle karşılaştırır. Bir dörtlük girişe uyan dar aralıkta öğretmene uyarı gösterir. Bu aralık MuseScore Studio 4.6.5 ile üretilen alıştırmalarda sınandı. Elle sıkıştırılmış ölçülerde veya başka bir baskıda süreyi öğretmen doğrulamalıdır. Uygun örüntü yoksa tam ölçü süresi değişmez. Tahmin, başka kısa ölçüleri doğrulamak için kullanılmaz.
+
+`node tests/wasm.mjs` nota ve sus sürelerini, tekrar işaretini ve belirsiz örnekleri sınar. `npm run test:browser` tahmin uyarısının belgeyle birlikte değiştiğini ve çözülemeyen ölçüde çalma ile indirmenin kapalı kaldığını doğrular.
+
+**Tekrar parantezi ve takip.** Ölçünün başında, portenin üstündeki kısa çizgi numaralı bir tekrar parantezinin sol ucuyla çakışıyorsa okuyucu bu çizgiyi eksik bir notanın sapı olarak işaretlemez. Yatay çizgi ölçüyü kaplamalı ve altında bitiş numarası bulunmalıdır. Başka bir şüpheli çizgi varsa yalnızca ölçü vurgulanır. Tekrarlar çalma sırasında açılmaz.
