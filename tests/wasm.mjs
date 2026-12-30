@@ -278,3 +278,14 @@ for(const options of [{width:90},{width:59},{width:71},{offset:9},{uneven:true},
   assert.ok(!full.estimated)
 }
 console.log('Verified split phrases, a metrical extension and a short opening rest with controls.')
+
+// A numbered volta starts above the staff. Its hook is not a missing note.
+for (const hook of ['volta','unnumbered','bare','extra']) {
+  const pdf=studyPdf({solo:{kind:'opening',hook}})
+  const {reading,marks,questions}=readReview(pdf)
+  assert.equal(reading.notes,3)
+  assert.equal(marks.length,3)
+  const flagged=questions.some(q=>q.kind==='ink' && q.bars.includes('4'))
+  assert.equal(flagged,hook!=='volta',hook)
+}
+console.log('Verified a numbered ending keeps note tracking while stray stems stay flagged.')

@@ -310,3 +310,44 @@ index 1ab9988..f4bf701 100644
 +        strs(&r.notices),
 +        if r.estimated_pickup { r#","estimatedPickup":true"# } else { "" }
      )
+diff --git a/crates/fm-vector/src/staff.rs b/crates/fm-vector/src/staff.rs
+index e0277bb..29194d9 100644
+--- a/crates/fm-vector/src/staff.rs
++++ b/crates/fm-vector/src/staff.rs
+@@ -567,2 +567,21 @@ fn nearest_note(out: &mut [Ev], x: f64, stemmed: bool) -> Option<&mut Ev> {
+
++/// A volta's left hook may be as thin as a stem. It must join a line
++/// across the bar and have an ending number immediately under that line.
++fn ending_hook(pg: &Page, s: &VLine, l: f64, r: f64, top: f64, sp: f64) -> bool {
++    if s.x - l > sp || s.y1 > top - 2.0 * sp || s.y1 - s.y0 > 3.0 * sp {
++        return false;
++    }
++    let across = pg.hlines.iter().any(|h| {
++        (h.x0 - s.x).abs() < 0.15 * sp
++            && (h.y - s.y0).abs() < 0.15 * sp
++            && (h.x1 - r).abs() < 0.5 * sp
++            && h.x1 - h.x0 > 4.0 * sp
++    });
++    across && crate::words::words_of(pg).iter().any(|w| {
++        w.x0 >= s.x && w.x0 - s.x < 1.5 * sp
++            && w.base > s.y0 && w.base < s.y1 + 0.5 * sp
++            && crate::jumps::ending_numbers(&w.text).is_some()
++    })
++}
++
+ /// Ink of stems: a stem no head hangs from (`hung`: the stems some head took), and of those,
+@@ -577,2 +596,3 @@ fn ink_stems(
+     sp: f64,
++    is_hook: impl Fn(&VLine) -> bool,
+ ) {
+@@ -599,2 +619,3 @@ fn ink_stems(
+             Some(h) => (crate::doubt::INK_STEM_LEFT, h.x0),
++            None if is_hook(s) => continue,
+             None => (crate::doubt::INK_STEM_BARE, s.x),
+@@ -825,3 +846,5 @@ pub fn read_staff_bar(
+     }
+-    ink_stems(&mut out, &stems, &hung, &heads, &pg.glyphs, sp);
++    ink_stems(&mut out, &stems, &hung, &heads, &pg.glyphs, sp, |s| {
++        ending_hook(pg, s, l, r, top, sp)
++    });
+     // grace notes: smaller heads, slashed when a stroke crosses the stem

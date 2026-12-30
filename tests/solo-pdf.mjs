@@ -75,6 +75,13 @@ export function drawSolo(objects,music,options) {
       at(x+41,120,'\\')
       bar(x+95+(i===1&&uneven?10:0))
     }
+    if (options.hook) {
+      const x=edge+306
+      stroke(x,165,187)
+      if (options.hook!=='bare') lines.push(x+' 187 m 562 187 l S')
+      if (options.hook!=='unnumbered') lines.push('BT /T 16 Tf '+(x+6)+' 171 Td (1. 2.) Tj ET')
+      if (options.hook==='extra') stroke(x+30,163,183)
+    }
     notes([edge+306,edge+326,edge+346])
     bar(562)
   }
