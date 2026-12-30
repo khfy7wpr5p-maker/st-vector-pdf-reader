@@ -49,6 +49,27 @@ test('tying and multiple parts preserve note starts',()=>{
   ])
   assert.deepEqual(out.events,[{pitch:60,start:0,duration:8},{pitch:67,start:4,duration:4}])
 })
+
+test('a held bass may become the only voice at the barline without stealing the upper unison',()=>{
+  const upper={voice:'1',staff:'1'},bass={voice:'2',staff:'1'}
+  const first=[div(1),note(72,3,upper),note(60,1,upper),{op:'backup',duration:4},
+    note(60,4,{...bass,tieStart:true})]
+  const stop={...upper,tieStop:true}
+  const out=timeline([[first,[note(60,2,{...stop,tieStart:true}),note(60,2,stop)]]])
+  assert.deepEqual(out?.events.filter(n=>n.pitch===60),[
+    {pitch:60,start:0,duration:8},{pitch:60,start:3,duration:1},
+  ])
+  assert.equal(out.measures[1].notes[0].voice,'1')
+  for(const second of [
+    [note(60,2,{...stop,staff:'2'})],
+    [note(61,2,stop)],
+    [note(null,1,upper),note(60,2,stop)],
+    [note(60,2,stop),{op:'backup',duration:2},note(52,2,bass)],
+    [note(60,2,upper)],
+  ]) assert.equal(timeline([[first,second]]),null)
+  assert.equal(timeline([[[div(1),note(60,4,{...bass,tieStart:true})],[note(60,2,stop)]]]),null)
+  assert.equal(timeline([[[...first.slice(0,-1),note(60,3,{...bass,tieStart:true})],[note(60,2,stop)]]]),null)
+})
 test('invalid timing or impossible pitches do not start playback',()=>{
   for (const bar of [[note(60,2)], [div(1),note(61,0)], [div(1),note(60.5,4)],
     [div(1),note(60,1,{chord:true})],[div(2),{op:'backup',duration:1},note(67,4)]]) {

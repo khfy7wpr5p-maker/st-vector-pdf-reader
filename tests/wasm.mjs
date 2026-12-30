@@ -153,3 +153,51 @@ assert.deepEqual(column.marks.slice(0,2),['as4','es5'])
 const wide=opening([[105,105,'S'],[118,125,'S'],[118,95,'S'],[134,95,'W']],{stack:true})
 assert.deepEqual(wide.pitches.slice(0,3),[['F',1,4],['A',1,4],['E',1,5]])
 console.log('Verified opening sharps, flats, naturals, repeats, bar reset and real signatures.')
+
+function readTies(ties) {
+  const {reading,marks}=readReview(studyPdf({ties}))
+  assert.deepEqual([reading.bars,reading.unread,reading.notices],[3,[],[]])
+  const notes=Array.from(reading.musicxml.matchAll(/<note>(.*?)<\/note>/g),m=>m[1])
+  assert.equal(marks.length,notes.filter(n=>!n.includes('<rest')).length)
+  return notes.map(n=>{
+    const types=tag=>Array.from(n.matchAll(new RegExp('<'+tag+' type="(start|stop)"','g')),m=>m[1])
+    assert.deepEqual(types('tie'),types('tied'))
+    return {voice:Number(n.match(/<voice>(\d+)<\/voice>/)[1]),ties:types('tie'),slurs:types('slur')}
+  })
+}
+
+const countStarts=notes=>notes.filter(n=>n.ties.includes('start')).length
+// A level phrase over a different bass pitch must not sustain through it.
+const phrase=readTies({phrase:true})
+assert.deepEqual([0,5,10].map(i=>phrase[i].ties),[[],[],[]])
+assert.equal(countStarts(phrase),8)
+for (const gap of ['rest','forward']) {
+  const interrupted=readTies({kind:'voices',gap})
+  assert.deepEqual(interrupted.flatMap(n=>n.ties),[])
+}
+const solo=readTies({kind:'voices',solo:true})
+assert.deepEqual(solo.filter(n=>n.ties.length).map(n=>[n.voice,n.ties]),[[2,['start']],[1,['stop']]])
+for (const settings of [{curve:false},{slope:4},{repeat:false}]) {
+  const chord=readTies(settings)
+  // Changing the third bass note only breaks the second of the two ties.
+  const bass=[0,5,10].map(i=>chord[i].ties)
+  assert.deepEqual(bass,settings.repeat===false ? [['start'],['stop'],[]] : [[],[],[]])
+  assert.equal(countStarts(chord),settings.repeat===false ? 9 : 8)
+  const two=readTies({...settings,kind:'voices'})
+  assert.equal(countStarts(two),0)
+  if (settings.slope) assert.equal(two.filter(n=>n.slurs.length).length,2)
+}
+const voices=readTies({kind:'voices'})
+assert.deepEqual(voices.filter(n=>n.voice===1).flatMap(n=>n.ties),[])
+assert.deepEqual(voices.filter(n=>n.voice===2).map(n=>n.ties),[[],['start'],['stop'],[]])
+assert.deepEqual(voices.flatMap(n=>n.slurs),[])
+for (const low of [40,35]) {
+  const written=readTies({low})
+  assert.equal(written.length,18)
+  for (const start of [0,5,10]) {
+    const expected=start===0 ? ['start'] : start===5 ? ['stop','start'] : ['stop']
+    for (const note of written.slice(start,start+5)) assert.deepEqual(note.ties,expected)
+  }
+  assert.equal(countStarts(written),10)
+}
+console.log('Verified printed ties across a crossing voice and on low ledger notes, with slur and re-attack controls.')
