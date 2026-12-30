@@ -11,6 +11,7 @@
 - [ ] VPR-03. Sayfa gezinme, yazılı akor seçimi ve yerel rapor ekle. Masaüstü ile telefon genişliğinde gerçek Chromium ve sentetik PDF ile dene. Farklı belgeye geçişte eski rapor kalmadığını ve dışarı istek gitmediğini doğrula.
 - [ ] VPR-04. Bağımsız referansı bulunan izinli 30 eserle [iki motoru yerel olarak karşılaştır](benchmark.md). Sentetik örnekleri bu sayıya ekleme.
 - [ ] VPR-04A. Satır başındaki ilk akora ait diyez ve bemolleri koru. Aynı dosyalarda değişen ölçüleri denetle.
+- [ ] VPR-04B. Çok sesli yazıda bas notasına ait uzatma bağlarını koru. Bağlı ses sürerken takibin sonraki nota başına geçtiğini denetle.
 - [ ] VPR-05. Gerçek cihaz ve öğretmen değerlendirmesinden sonra sonuçları ayrı kaydet. Uygulama entegrasyonu bu planın dışındadır.
 
 ## VPR-03B · Özgün sayfada nota takibi
@@ -54,3 +55,11 @@ Yeni sentetik sınamada ilk ölçüde Am iki kez yazılıdır. İkinci ölçü D
 İlk akorun önündeki birden çok işaret, her biri aynı anda başlayan ayrı bir nota başıyla açıkça eşleşiyorsa ölçüde kalır. Okuyucunun porte bazında doğruladığı ton donanımı korunur. Bu işlem seslendirme ve görsel takip için kullanılan ortak okuma aşamasındadır. Yazılı akor adlarının davranışı değişmez.
 
 [Motoru hazırlayıp derledikten](benchmark.md#kurulum-ve-çalıştırma) sonra `node tests/wasm.mjs` ile MusicXML ve sayfadaki nota işaretlerini birlikte denetleyin. Örnekler donanımı, akora ait işaretleri, ölçü içindeki tekrarı, natüreli ve sonraki ölçüye geçişi kapsar. Yerel karşılaştırmada aynı PDF ve referans özetlerini kullanın. Derlenen motorun özeti değiştiği için sonuçları yeni bir rapora kaydedin.
+
+## VPR-04B · Çok sesli yazıda uzatma bağları
+
+Ölçü çizgisini aşan bas sesi sürerken üst ses aynı perdeye uğrayabilir. Okuyucu eğrinin iki ucunu, nota saplarının yönünü ve iki sesin ölçü sonuna kadar aynı süreyi doldurduğunu denetler. Üst sesin bağımsız vuruşu korunur. Portenin çok altındaki akorlarda arama alanı, yazılı en alt nota başlarına göre genişler. Bu alanda bağın iki ucu ardışık akorların aynı yükseklikteki bas notalarına ulaşmalıdır.
+
+Sonraki ölçü tek sese düştüğünde Copyist bası ikinci sesten birinci sese geçirebilir. Çalıcı, aynı partide ve portede iki sesten tek sese geçişi yalnızca ölçü çizgisinde kabul eder. Bağın iki işareti, yazılı perde ve zamanlar uyuşmalıdır. MusicXML ve sayfadaki nota başları özgün ses numaralarını korur.
+
+`node tests/wasm.mjs` ses süresini belirleyen `tie` ile yazılı bağı gösteren `tied` işaretlerini denetler. Araya başka bir bas notası, sus veya boşluk giren örnekler yanlış uzatma bağını sınar. `npm run test:browser` üç kez yazılmış beş sesli akorda her sesin yalnız bir kez başladığını ve halkaların sonraki ölçüye taşındığını doğrular. Üst sesin aynı perdeyi ayrıca çaldığı örnekler, sonraki ölçüde bir ve iki sesle denenir. Özel karşılaştırmada bir bağın başlangıcı ve bitişi iki ayrı işaret olarak sayılır.

@@ -60,19 +60,35 @@ function readBar(measure) {
   return row
 }
 
-function placeNote(item,start,duration,part,events) {
+// Copyist numbers voices within a measure. A sustained second voice can be
+// numbered 1 when the upper voice disappears at the next barline.
+function soloBass(item,part,previous,row) {
+  if (!previous || item.voice!=='1' || !item.staff) return
+  const id = [item.staff,'2',item.pitch].join('/')
+  if (!part.ties.has(id)) return
+  const staff = part.index+'/'+item.staff
+  const notes = previous.notes.filter(n=>n.staff===staff)
+  if (notes.some(n=>n.voice!=='1' && n.voice!=='2') || !notes.some(n=>n.voice==='1')) return
+  if (row.some(n=>n.op==='note' && n.staff===item.staff && n.voice!=='1')) return
+  if (notes.some(n=>n.voice==='2' && n.pitch===item.pitch && n.spelling===item.spelling &&
+      Math.abs(n.start+n.duration-previous.end)<=EPS)) return id
+}
+
+function placeNote(item,start,duration,part,out,row) {
   if (item.pitch === null) return true
   if (!Number.isInteger(item.pitch) || item.pitch < 0 || item.pitch > 127) return false
   const id = [item.staff,item.voice,item.pitch].join('/')
-  let event = part.ties.get(id)
+  const source = item.tieStop && start===out.end && !part.ties.has(id)
+    ? soloBass(item,part,out.measures.at(-1),row) : id
+  let event = part.ties.get(source)
   if (item.tieStop) {
     if (!event || Math.abs(event.start + event.duration - start) > EPS) return false
     event.duration += duration
-    part.ties.delete(id)
+    part.ties.delete(source)
   } else {
     if (event) return false
     event = {pitch:item.pitch,start,duration}
-    events.push(event)
+    out.events.push(event)
   }
   if (item.tieStart) part.ties.set(id,event)
   return true
@@ -99,7 +115,7 @@ function timeBar(row,part,out,measure,bar) {
     const lengthQ = item.duration / part.divisions
     if (item.op === 'note') {
       const at = item.chord ? previous : cursor
-      if (at == null || !placeNote(item,out.end+at,lengthQ,part,out.events)) return null
+      if (at == null || !placeNote(item,out.end+at,lengthQ,part,out,row)) return null
       const staff = part.index + '/' + (item.staff ?? '1')
       bar.staves.add(staff)
       // Retain printed segments separately: a tie can cross a system or a page.

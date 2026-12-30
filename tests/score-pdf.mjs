@@ -1,14 +1,16 @@
 // Reuse only the original study's embedded font, staff and three notes.
 // Every test page gets distinct page and content objects (all bytes ASCII).
 import {examplePdf} from '../web/sample.mjs'
+import {drawTies} from './tie-pdf.mjs'
 
-export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, signs, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
+export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, signs, ties, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
   const source=new TextDecoder().decode(examplePdf({symbols}))
   const objects=Array.from(source.matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),m=>m[1])
   const template=objects[2]
   let music=objects[3].split('\nstream\n')[1].split('\nendstream')[0]
   if (textOnly) music='BT /T 20 Tf 85 150 Td (Am   Em   Dm) Tj ET\nBT /T 16 Tf 85 100 Td (Practice text) Tj ET'
   if (changes) music=addChanges(objects,music)
+  if (ties) music=drawTies(objects,music,ties)
   if (omitTime) music=music.replace(/^BT \/M 40 Tf 84 \d+ Td \(4\) Tj ET\n/gm,'')
   if (stack) music=music.replace('134 105 Td (W) Tj ET',
     '134 105 Td (W) Tj ET\nBT /M 40 Tf 134 125 Td (W) Tj ET')

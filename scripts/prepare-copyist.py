@@ -6,10 +6,10 @@ import tomllib
 
 ENGINE = Path(__file__).resolve().parents[1] / "engine"
 DEPENDENCY = tomllib.loads((ENGINE / "Cargo.toml").read_text())["dependencies"]["fm-vector"]
-PATCH = ENGINE / "patches" / "opening-accidentals.patch"
+PATCHES = (ENGINE / "patches" / "opening-accidentals.patch", ENGINE / "patches" / "printed-ties.patch")
 CHECKOUT = ENGINE / ".copyist"
-# Git tree of the pinned source with exactly our patch staged.
-PATCHED_TREE = "cd41e7014bb9fa1f7e06041d403c082eafaa7f7a"
+# Git tree of the pinned source with exactly our patches staged.
+PATCHED_TREE = "df715e39cf35b45e44dacfb7206fa20a74d3a45a"
 
 
 def git(root, *args):
@@ -22,7 +22,8 @@ def verify(root):
             or git(root, "write-tree") != PATCHED_TREE
             or git(root, "diff", "--name-only") or git(root, "ls-files", "--others")):
         raise SystemExit(f"Unexpected Copyist checkout. Inspect and move {root} before retrying.")
-    git(root, "apply", "--index", "--reverse", "--check", str(PATCH))
+    for patch in PATCHES:
+        git(root, "apply", "--index", "--reverse", "--check", str(patch))
 
 
 def main():
@@ -35,7 +36,8 @@ def main():
         git(root, "init", "--quiet")
         git(root, "fetch", "--no-tags", "--depth=1", DEPENDENCY["git"], DEPENDENCY["rev"])
         git(root, "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", "FETCH_HEAD")
-        git(root, "apply", "--index", str(PATCH))
+        for patch in PATCHES:
+            git(root, "apply", "--index", str(patch))
         verify(root)
         root.rename(CHECKOUT)
 

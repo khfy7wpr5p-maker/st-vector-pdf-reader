@@ -119,3 +119,37 @@ export async function checkFollowing(page,width,loadPdf) {
     await play.click()
   }
 }
+
+export async function checkPrintedTies(page,loadPdf) {
+  const play=page.locator('#play')
+  for (const ties of [{phrase:true},{kind:'voices',gap:'rest'},{kind:'voices',gap:'forward'}]) {
+    await loadPdf(studyPdf({ties}),'ready')
+    assert.ok(await play.isEnabled())
+  }
+  for (const {kind,solo} of [{kind:'ledger'},{kind:'voices'},{kind:'voices',solo:true}]) {
+    const chord=kind==='ledger'
+    await loadPdf(studyPdf({ties:{kind,solo}}),'ready')
+    const before=await page.evaluate(()=>window.tones.length)
+    await play.click()
+    const heads=x=>[125,145,160,175,195].map(y=>[x,y])
+    await checkHeads(page,1,chord ? heads(133.8) : [[118.8,105],[118.8,130]])
+    await page.waitForFunction(()=>document.querySelector('#measure').textContent==='Ölçü 2',
+      null,{timeout:6000})
+    const second=solo ? [[281.8,130]] : [[281.8,105],[281.8,130]]
+    await checkHeads(page,2,chord ? heads(288.8) : second)
+    const tones=await page.evaluate(i=>window.tones.slice(i).map(([hz,t],j)=>
+      ({hz,start:t-window.tones[i][1],length:window.ends[i+j]-t})),before)
+    if (chord) {
+      // Three written chords share five sustained sounds, even across the barline.
+      assert.equal(tones.length,5)
+      assert.ok(tones.every(t=>t.start===0 && Math.abs(t.length-6)<.05))
+    } else {
+      // The passing unison sounds separately while the bass continues into bar 2.
+      assert.equal(tones.length,solo?5:6)
+      const held=tones.find(t=>Math.abs(t.start-2)<.05 && Math.abs(t.length-4)<.05)
+      assert.ok(held)
+      assert.ok(tones.some(t=>t.hz===held.hz && Math.abs(t.start-3)<.05 && Math.abs(t.length-1)<.05))
+    }
+    await play.click()
+  }
+}
