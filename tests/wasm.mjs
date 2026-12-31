@@ -289,3 +289,47 @@ for (const hook of ['volta','unnumbered','bare','extra']) {
   assert.equal(flagged,hook!=='volta',hook)
 }
 console.log('Verified a numbered ending keeps note tracking while stray stems stay flagged.')
+
+// A stem may turn down when the upper voice briefly plays alone. A low
+// continuation beside a gap is not evidence for changing its voice.
+function ensembleBar(kind,staff=0) {
+  const r=decode(studyPdf({ensemble:{kind,staff}}))
+  assert.deepEqual(r.unread,[])
+  assert.deepEqual(r.notices,[])
+  const part=r.musicxml.split('<part id=')[staff===0?1:2]
+  const measure=part.split('<measure number="2"')[1].split('</measure>')[0]
+  return Array.from(measure.matchAll(/<note>([\s\S]*?)<\/note>/g),m=>m[1])
+    .filter(n=>Number(n.match(/<staff>(\d+)/)?.[1]??1)===(staff===2?2:1))
+}
+const groups=notes=>notes.map(n=>Number(n.match(/<voice>(\d+)/)[1]))
+assert.deepEqual(groups(ensembleBar('low')),[1,1,1,2,2])
+assert.deepEqual(groups(ensembleBar('gap')),[1,1,1,1,2])
+assert.deepEqual(groups(ensembleBar('gap',2)),[5,5,5,5,6])
+console.log('Verified primary line through a stem change and preserved an independent low line.')
+assert.deepEqual(groups(ensembleBar('beam')),[1,2,2,2,2,2,2])
+assert.deepEqual(groups(ensembleBar('chain',1)),[1,1,1,1,1,1])
+const lengths=notes=>notes.map(n=>Number(n.match(/<duration>(\d+)/)[1]))
+const rested=ensembleBar('rests',1)
+assert.deepEqual(lengths(rested),[1,1])
+assert.deepEqual(groups(rested),[1,1])
+assert.match(rested[0],/<rest\s*\/>/)
+assert.deepEqual(groups(ensembleBar('rests',2)),[5,5,6,6,6])
+assert.deepEqual(lengths(ensembleBar('single',1)),[8,1,1,1,2,2,2])
+assert.deepEqual(lengths(ensembleBar('overlap',1)),[8,2,2,2,2,1,1])
+assert.deepEqual(groups(ensembleBar('overlap',1)),[1,2,2,2,2,3,3])
+assert.deepEqual(groups(ensembleBar('cue')),[1,1,2,2])
+assert.deepEqual(groups(ensembleBar('chord')),[1,1,1,1])
+assert.deepEqual(groups(ensembleBar('sameSize')),[1,1,1,1])
+assert.deepEqual(ensembleBar('cue').map(n=>n.includes('<cue')), [false,false,true,true])
+assert.ok(ensembleBar('chord').every(n=>!n.includes('<cue')))
+assert.deepEqual(groups(ensembleBar('continuous')),[1,2,2,2,2,2,2,2,2])
+console.log('Verified separate stems, silent cues, a continuous bass and aligned rests.')
+const tied=ensembleBar('tied',1).filter(n=>n.includes('<tie '))
+assert.deepEqual(groups(tied),[2,2])
+assert.match(tied[0],/<tie type="start"/)
+assert.match(tied[1],/<tie type="stop"/)
+assert.ok(ensembleBar('normalStems').every(n=>!n.includes('<cue')))
+assert.deepEqual(groups(ensembleBar('raised',2).filter(n=>n.includes('<rest'))),[5])
+assert.equal(readReview(studyPdf({ensemble:{kind:'cue'}})).questions.length,0)
+assert.ok(readReview(studyPdf({ensemble:{kind:'sameSize'}})).questions.length>0)
+console.log('Ties, normal-sized stems, raised rests and ambiguous extra strokes preserved.')

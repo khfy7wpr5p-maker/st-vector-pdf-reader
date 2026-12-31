@@ -83,3 +83,15 @@ Okuyucu, tek porteli eserde ölçüleri önce normal kurallarla çözer. Sürele
 `node tests/wasm.mjs` nota ve sus sürelerini, tekrar işaretini ve belirsiz örnekleri sınar. `npm run test:browser` tahmin uyarısının belgeyle birlikte değiştiğini ve çözülemeyen ölçüde çalma ile indirmenin kapalı kaldığını doğrular.
 
 **Tekrar parantezi ve takip.** Ölçünün başında, portenin üstündeki kısa çizgi numaralı bir tekrar parantezinin sol ucuyla çakışıyorsa okuyucu bu çizgiyi eksik bir notanın sapı olarak işaretlemez. Yatay çizgi ölçüyü kaplamalı ve altında bitiş numarası bulunmalıdır. Başka bir şüpheli çizgi varsa yalnızca ölçü vurgulanır. Tekrarlar çalma sırasında açılmaz.
+
+## VPR-04E · Çok partili eserlerde seslerin ayrılması
+
+Bir nota sapının yönü, notanın hangi sesle devam ettiğini tek başına belirlemez. Birden fazla parti birlikte yazıldığında okuyucu önce her porteyi zamanlar. Sonra iki ses arasındaki basılmamış boşlukları, nota başlarını, kirişleri ve sapları karşılaştırır.
+
+- **Seslerin devamı.** Ana sesin boşluğuna tam sığan, porte ortasında veya üstünde başlayan bir grup bu sesle devam edebilir. Okuyucu basılı bir susu doldurmaz. Kirişi kesmez ve düzenli, kirişli eşliği alt seste tutar. Birbirini zaman bakımından tamamlayan ve aynı yönde sapları olan akor dizilerini ayrıca denetler.
+- **İki portedeki suslar.** Aynı sütunda basılı iki dörtlük sus ve sonraki eşzamanlı girişler, geç başlayan sesin yerini doğrulayabilir. Üst çizgideki sus üst seste kalır.
+- **Üst üste binen saplar.** PDF’de aynı düşey çizgi üzerinde iki ayrı sap bulunabilir. Okuyucu dörtlük ile kirişli sekizliği ancak ayrı başlangıç ve bitişleri gösteren iki çizgi varsa ayırır. Birleşik çizginin kendisi yeterli kanıt sayılmaz. Devam eden uzatma bağı korunur.
+- **Kılavuz notalar.** Üst partideki küçük, ince saplı ikinci bir çizgi ana sesle birlikte ilerlediğinde okuyucu bu notaları kılavuz olarak yorumlayabilir. Tahmin özette belirtilir. MusicXML’deki `<cue/>` zaman alır, PDF’de izlenir ve ses üretmez. Küçük nota başı tek başına yeterli kanıt değildir. Öğretmen bu yorumu baskıyla karşılaştırmalıdır.
+- **Oktav işareti.** MusicXML’in [octave-shift](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/octave-shift/) işareti baskıdaki yer değişimini belirtir. Okuyucu aynı partide ve portede eşleşen bir oktavlık işaretlerde XML’deki ses yüksekliğini korur. Eksik veya çakışan işaretlerde, transpozisyonda ve perdesiz notalarda öğretmen kontrolü gerekir.
+
+`node tests/wasm.mjs` özgün alıştırmalarda farklı yazımları karşılaştırır. `npm test` kılavuz notaların zamanını, `npm run test:browser` oktav işaretlerini ve belge değiştiğinde uyarının temizlenmesini denetler. Bağımsız karşılaştırma kuralları değişmedi. Kaynakta nota başı ve sapı gizli sessiz bir kılavuz kayıt varsa bunun PDF’den geri kazanılabileceği varsayılmaz. Bu fark tam eşleşme sayılmaz.

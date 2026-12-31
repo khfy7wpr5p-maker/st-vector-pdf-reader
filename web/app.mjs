@@ -270,6 +270,10 @@ function present(session,result) {
     ? bars+' ölçü ve '+written+' nota okundu. '+(session.tracking
       ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
+  if (state==='ready' && result.cues) {
+    el('summary').textContent += ' '+result.cues+' küçük nota kılavuz olarak yorumlandı. Bu notalar gösterilir ancak çalınmaz.'
+    session.engine.cues = result.cues
+  }
   if (state==='ready' && result.estimatedPickup) {
     el('summary').textContent += ' Başlangıç susu bir dörtlük olarak tahmin edildi. Süreyi kontrol edin.'
     session.engine.estimatedPickup = true
