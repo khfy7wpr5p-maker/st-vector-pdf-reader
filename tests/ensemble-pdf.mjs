@@ -7,6 +7,7 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
     ['rest','E4E5','42 w 65 310 m 220 150 l 120 0 l 240 -150 l 110 -65 40 -190 116 -260 c S'],
   ]
   const codes=[]
+  if (kind==='triplet') shapes[2]=['three','E883','26 w 45 125 m 230 195 275 40 125 0 c 275 0 230 -165 30 -100 c S']
   for (const [i,[name,code,drawing]] of shapes.entries()) {
     codes.push('<'+(88+i).toString(16)+'> <'+code+'>')
     objects.push(stream('300 0 d0 '+drawing))
@@ -19,11 +20,11 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
   const out=['0.8 w']
   const glyph=(x,y,ch,size=40)=>out.push('BT /M '+size+' Tf '+x+' '+y+' Td ('+ch+') Tj ET')
   const vertical=(x,lo,hi)=>out.push(x+' '+lo+' m '+x+' '+hi+' l S')
-  const levels=[360,215,70]
-  vertical(38,70,400)
+  const levels=[360,215,kind==='ledger'?121:70]
+  vertical(38,levels[2],400)
   for(const x of [192,424,562]) {
     vertical(x,360,400)
-    vertical(x,70,255)
+    vertical(x,levels[2],255)
   }
   for(const [i,y] of levels.entries()) {
     for(let t=y;t<=y+40;t+=10) out.push('38 '+t+' m 562 '+t+' l S')
@@ -53,6 +54,28 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
     function beam(a,b,dy) {
       const v=y+dy
       out.push(a+' '+v+' m '+b+' '+v+' l '+b+' '+(v-4)+' l '+a+' '+(v-4)+' l h f')
+    }
+    if(kind==='triplet') {
+      for(const x of [211,233,255]) note(x,25,false)
+      beam(211,255,-6)
+      glyph(227,y-22,'Z')
+      for(const x of [286,325,369]) note(x,20,true)
+      continue
+    }
+    if(kind==='ledger') {
+      for(const [x,dy] of [[211,0],[260,10],[312,-30],[363,15]]) note(x,dy,true)
+      for(const h of [-30,-20,-10]) out.push('308 '+(y+h)+' m 328 '+(y+h)+' l S')
+      continue
+    }
+    if(kind==='shared'||kind==='adjacent') {
+      note(211,15,true)
+      if(kind==='shared') {
+        note(211,15,false)
+        note(237,15,false)
+        beam(211,237,-16)
+      } else note(225,15,false,'Y')
+      for(const x of [260,312,363]) note(x,25,true)
+      continue
     }
     if(kind==='continuous') {
       note(211,40,true,'Y')

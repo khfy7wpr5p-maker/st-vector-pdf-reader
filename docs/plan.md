@@ -95,3 +95,14 @@ Bir nota sapının yönü, notanın hangi sesle devam ettiğini tek başına bel
 - **Oktav işareti.** MusicXML’in [octave-shift](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/octave-shift/) işareti baskıdaki yer değişimini belirtir. Okuyucu aynı partide ve portede eşleşen bir oktavlık işaretlerde XML’deki ses yüksekliğini korur. Eksik veya çakışan işaretlerde, transpozisyonda ve perdesiz notalarda öğretmen kontrolü gerekir.
 
 `node tests/wasm.mjs` özgün alıştırmalarda farklı yazımları karşılaştırır. `npm test` kılavuz notaların zamanını, `npm run test:browser` oktav işaretlerini ve belge değiştiğinde uyarının temizlenmesini denetler. Bağımsız karşılaştırma kuralları değişmedi. Kaynakta nota başı ve sapı gizli sessiz bir kılavuz kayıt varsa bunun PDF’den geri kazanılabileceği varsayılmaz. Bu fark tam eşleşme sayılmaz.
+
+## VPR-04F · Çok partili eserlerde nota takibi
+
+Okuyucu vurguyu PDF’deki nota başına yerleştirir. Ses yüksekliği, uzatma bağları ve çalma süreleri MusicXML’den gelir. Bu adım üretilen MusicXML’i değiştirmez.
+
+- **Ünison.** Aynı perdede birlikte başlayan iki farklı sesin sapları karşıt yöndeyse ve süreleri ayırt edilebiliyorsa her baş kendi süresince vurgulanır. İki sap tek bir nota başını paylaşıyorsa vurgu uzun ses bitene kadar kalır. Aynı saptaki çift nota başlarının ayrı denetimi korunur.
+- **Ek çizgi.** İki porte arasındaki orta çizgiyi biraz geçen bir nota için sapın üst porteye dönmesi ve üst portedeki en az iki ayrı nota konumunun ek çizgideki perdeyi doğrulaması gerekir. Bu izin aynı partinin komşu porteleriyle sınırlıdır.
+- **Oktav.** Eşleşen oktav işaretlerinin kapsadığı notaların sayfadaki yerini yazılı oktav belirler. İşaret kapandığında takip normal oktava döner.
+- **Üçleme.** Motorun tek bir noktalı süreyle ifade edemediği üçleme değerleri kesir olarak taşınır. Örneğin `q1/3` bir dörtlüğün üçte biridir. Aynı ana denk gelen bitiş ve başlangıç tek seferde çizilir.
+
+Eksik, çelişkili veya belirsiz konumlarda okuyucu yalnızca doğrulanmış ölçüyü vurgular. `node --test tests/position.test.mjs` eşleştirme sınırlarını, `node tests/wasm.mjs` PDF’den alınan işaretleri, `npm run test:browser` ise ekrandaki vurguların yerini ve süresini denetler.

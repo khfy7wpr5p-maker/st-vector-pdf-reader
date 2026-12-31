@@ -116,3 +116,66 @@ test('different pitches sharing a center or spread across the bar do not identif
     assert.deepEqual(state.heads,[])
   }
 })
+
+test('two voices on a single printed head stay lit until the longer voice releases',()=>{
+  const unison=[n(),n(71),{op:'backup',duration:4},n(69,4,{voice:'2'})]
+  const short=mark(40,'a4',{up:true}),long=mark(40,'a4',{up:false,length:'2'})
+  const repeat=mark(85,'b4')
+  const read=(a,b)=>frames(unison,[a,b,repeat])
+  assert.deepEqual(read(long,short).map(f=>[f.start,f.heads.map(h=>h.x)]),[[0,[40]],[1,[40,85]]])
+  for(const invalid of [mark(40),{...short,up:false},{...short,length:'8'},{...short,at:[40,56]}]) {
+    assert.ok(read(invalid,long)[0].barOnly)
+  }
+  assert.ok(frames(unison,[short,short,long,repeat])[0].barOnly)
+})
+
+test('the two heads of a unison in different voices stop independently, in either print order',()=>{
+  const row=[n(),n(71),{op:'backup',duration:4},n(69,4,{voice:'2'})]
+  for (const [x,y] of [[40,52],[52,40]]) {
+    const marks=[mark(y,'a4',{length:'2',up:false}),mark(x,'a4',{up:true}),mark(85,'b4')]
+    const states=frames(row,marks)
+    assert.deepEqual(states.map(f=>f.heads.map(h=>h.x).sort()),[[40,52],[y,85]])
+    for(const bad of [{up:false},{at:[79,55]},{at:[x,60]},{length:'2'}]) {
+      assert.ok(frames(row,[marks[0],{...marks[1],...bad},marks[2]])[0].barOnly)
+    }
+    const sameVoice=row.with(-1,n(69,4))
+    assert.ok(frames(sameVoice,marks)[0].barOnly)
+  }
+})
+
+test('only a verified fractional duration follows each head of a triplet',()=>{
+  const row=[{op:'divisions',value:3},n(69,1),n(69,1),n(69,1)]
+  const notes=[40,70,100].map(x=>mark(x,'a4',{length:'q1/3'}))
+  assert.deepEqual(frames(row,notes).map(f=>[f.start,f.heads[0]?.x]),[[0,40],[1/3,70],[2/3,100]])
+  for(const length of ['','grace','8','q1/2','1/3','q0/3','q1/0','q1/3x','q-1/3',['q1/3']]) {
+    assert.ok(frames(row,[{...notes[0],length},...notes.slice(1)])[0].barOnly)
+  }
+})
+
+test('a ledger head just beyond the midpoint needs a returning stem and consistent staff pitches',()=>{
+  const both={...bar(),frame:[20,40,270,170],staves:[['U',40,80],['L',130,170]]}
+  const run=(overrides={},anchor=70,up=true,separate=false)=>{
+    const upper=[div,n(64),n(67),n(54)]
+    const score=timeline(separate ? [[upper],[[div,n(48,6)]]] :
+      [[[...upper,{op:'backup',duration:6},n(48,6,{staff:'2'})]]])
+    const marks=[
+      mark(40,'e4',{staff:'U',at:[40,80]}),
+      mark(80,'g4',{staff:'U',at:[80,anchor]}),
+      mark(120,'fs3',{staff:'U',at:[120,110],up,...overrides}),
+      mark(40,'c3',{staff:'L',at:[40,155],length:'2.'})]
+    return tracking.locate(score,{pages:[[300,200]],bars:[both],marks},[paper()])
+  }
+  assert.deepEqual(run().at(-1).heads.map(h=>h.y).sort(),[110,155])
+  for(const invalid of [run({at:[120,107]}),run({at:[120,130]}),run({up:undefined}),
+    run({},70,false),run({},75),run({staff:'L'}),run({pitch:'gf3'}),run({},70,true,true)]) {
+    assert.ok(invalid[0].barOnly)
+  }
+})
+
+test('rounding at a triplet boundary never inserts a blank or a double highlight',()=>{
+  const score=timeline([[[{op:'divisions',value:3},n(69,12)],[n(69,1),n(69,1),n(69,1)]]])
+  const marks=[mark(40,'a4',{length:'1'}),...[40,70,100].map(x=>mark(x,'a4',{bar:'2',page:1,length:'q1/3'}))]
+  const layout={pages:[[300,200],[300,200]],bars:[bar(),bar('2',1)],marks}
+  const result=tracking.locate(score,layout,[paper(),paper(2)])
+  assert.deepEqual(result.map(f=>f.heads.map(h=>h.x)),[[40],[40],[70],[100]])
+})

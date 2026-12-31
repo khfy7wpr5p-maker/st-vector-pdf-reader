@@ -32,12 +32,19 @@ function symbolOf(harmony) {
   return root + suffix + (bass ? '/'+bass : '')
 }
 
-function readBar(measure) {
+function readBar(measure,unreadShifts) {
   const row = []
   for (const el of measure.children) {
     const op = el.localName
     if (op === 'attributes' && el.querySelector('divisions')) {
       row.push({op:'divisions',value:Number(text(el,'divisions'))})
+    } else if (op === 'direction' && unreadShifts.size) {
+      for (const shift of el.querySelectorAll('direction-type > octave-shift')) {
+        unreadShifts.delete(shift)
+        row.push({op:'octave',type:shift.getAttribute('type'),staff:text(el,'staff')??'1',
+          number:shift.getAttribute('number')??'1',size:shift.getAttribute('size')??'8',
+          offset:!!el.querySelector('offset')})
+      }
     } else if (op === 'harmony') {
       const raw = text(el,'offset') ?? '0'
       const offset = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN
@@ -96,11 +103,17 @@ function placeNote(item,start,duration,part,out,row) {
 }
 
 function timeBar(row,part,out,measure,bar) {
+  const directions=[], first=bar.notes.length
   let cursor = 0, previous = null, length = 0, written = false
   for (const item of row) {
     if (item.op === 'divisions') {
       if (!positive(item.value)) return null
       part.divisions = item.value
+      continue
+    }
+    if (item.op === 'octave') {
+      if (item.size!=='8' || item.offset || !/^[1-9]\d*$/.test(item.staff) || !/^[1-9]\d*$/.test(item.number)) return null
+      directions.push({...item,start:out.end+cursor,staff:part.index+'/'+item.staff})
       continue
     }
     if (item.op === 'harmony') {
@@ -140,6 +153,7 @@ function timeBar(row,part,out,measure,bar) {
     }
     length = Math.max(cursor,length)
   }
+  if ((directions.length || part.octave) && !applyOctaves(part,directions,bar.notes.slice(first))) return null
   if (!written) out.gaps.push(measure)
   return length
 }
@@ -157,38 +171,34 @@ export function timeline(parts, labels = []) {
     out.measures.push(bar)
     if (out.end > 1800 || out.events.length > 20000) return null
   }
-  if (!out.events.length || clock.some(part=>part.ties.size)) return null
+  if (!out.events.length || clock.some(part=>part.ties.size || part.octave)) return null
   out.events.sort((a,b)=>a.start-b.start)
   out.markers.sort((a,b)=>a.start-b.start)
   return out
 }
 
-// MusicXML pitches already carry the performed octave. Accept only paired
-// 8va/8vb directions from the reader, on the same part and staff.
-function validOctaves(doc,rows) {
-  let remaining=doc.querySelectorAll('octave-shift').length
-  if (!remaining) return true
-  for (const part of rows) {
-    let open=null
-    for (const measure of part) for (const el of measure.children) {
-      if (el.localName==='note' && open && el.querySelector('pitch') &&
-          (text(el,'staff')??'1')===open.staff) open.hasNote=true
-      if (el.localName!=='direction') continue
-      for (const shift of el.querySelectorAll('direction-type > octave-shift')) {
-        remaining--
-        const type=shift.getAttribute('type')
-        const staff=text(el,'staff')??'1'
-        const number=shift.getAttribute('number')??'1'
-        if ((shift.getAttribute('size')??'8')!=='8' || el.querySelector('offset') ||
-            !/^[1-9]\d*$/.test(staff) || !/^[1-9]\d*$/.test(number)) return false
-        if (!open && (type==='up' || type==='down')) open={staff,number,hasNote:false}
-        else if (type==='stop' && open?.hasNote && open.staff===staff && open.number===number) open=null
-        else return false
+// Match lines by the staff's clock: a backup can put another voice under
+// a line that has already ended in document order. Only drawing uses this.
+function applyOctaves(part,directions,notes) {
+  directions.sort((a,b)=>a.start-b.start)
+  notes.sort((a,b)=>a.start-b.start)
+  let i=0
+  for (const direction of [...directions,null]) {
+    while (i<notes.length && (!direction || notes[i].start<direction.start-EPS)) {
+      const note=notes[i++]
+      if (part.octave?.staff===note.staff) {
+        part.octave.hasNote=true
+        note.printedShift=part.octave.type==='up' ? 1 : -1
       }
     }
-    if (open) return false
+    if (!direction) break
+    const {type,staff,number}=direction
+    if (!part.octave && (type==='up' || type==='down')) part.octave=direction
+    else if (type==='stop' && part.octave?.hasNote &&
+             part.octave.staff===staff && part.octave.number===number) part.octave=null
+    else return false
   }
-  return remaining===0
+  return true
 }
 
 export function inspectScore(result,pages) {
@@ -203,8 +213,9 @@ export function inspectScore(result,pages) {
     const id = m.getAttribute('number')
     return id && rows.every(r => r[i]?.getAttribute('number') === id) ? id : ''
   })
-  const score = doc.querySelector('transpose, unpitched') || !validOctaves(doc,rows) ? null :
-    timeline(rows.map(row=>row.map(readBar)),labels)
+  const unreadShifts=new Set(doc.querySelectorAll('octave-shift'))
+  const parts=rows.map(row=>row.map(m=>readBar(m,unreadShifts)))
+  const score = doc.querySelector('transpose, unpitched') || unreadShifts.size ? null : timeline(parts,labels)
   const {notes,bars} = result
   if (!score || score.measures.length!==bars) {
     clearEvidence(pages)
