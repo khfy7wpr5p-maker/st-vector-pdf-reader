@@ -16,6 +16,10 @@ function sourcePage(bar, sizes, pages) {
 }
 
 function quarters(token) {
+  if (typeof token!=='string') return NaN
+  // Tuplets whose exact elapsed time cannot be written as one dotted note.
+  const fraction=/^q([1-9]\d{0,5})\/([1-9]\d{0,5})$/.exec(token)
+  if (fraction) return Number(fraction[1])/Number(fraction[2])
   const parts = /^(00|0|1|2|4|8|16|32|64|128|256)(\.{0,4})$/.exec(token)
   if (!parts) return NaN
   const base = parts[1]==='00' ? 16 : parts[1]==='0' ? 8 : 4/Number(parts[1])
@@ -63,44 +67,102 @@ export function staffMap(measure,bar) {
   return sources
 }
 
+// Two voices may share a head or put two heads side by side. Require
+// opposing stems and distinct lengths so the two releases are unambiguous.
+function unison(a,b,left,right) {
+  const gap=(right.x-left.x)/left.space
+  const separate=gap>=.8 && gap<=1.8 && Math.abs(left.y-right.y)<=.2*left.space
+  if (left.spelling!==right.spelling || a.doubled) return
+  if (b.doubled) return separate ? [left,right] : undefined
+  const shared=left.x===right.x && left.y===right.y
+  if ((!shared && !separate) || a.voice===b.voice || Math.abs(a.duration-b.duration)<=EPS ||
+      typeof left.up!=='boolean' || typeof right.up!=='boolean' || left.up===right.up) return
+  return Math.abs(a.duration-left.duration)<=EPS ? [left,right] : [right,left]
+}
+
 // Align written segments, not sounding events: ties have a head on each side.
-// Repeats follow horizontal order. A written unison has two simultaneous
-// heads one head-width apart on the same staff line or space.
+function alignPitch(seq,positions,spans,centers) {
+  if (seq.length!==positions?.length) return false
+  seq.sort((a,b)=>a.start-b.start)
+  positions.sort((a,b)=>a.x-b.x)
+  for (let i=0;i<seq.length;) {
+    if (i && positions[i].x-positions[i-1].x<=EPS) return false
+    const first=seq[i],next=seq[i+1]
+    const pair=next && next.start-first.start<=EPS
+    if (pair && seq[i+2]?.start-first.start<=EPS) return false
+    const heads=pair ? unison(first,next,positions[i],positions[i+1]) : [positions[i]]
+    if (!heads) return false
+    for (const {up,...pos} of heads) {
+      const note=seq[i++]
+      if ((note.spelling && note.spelling!==pos.spelling) ||
+          !Number.isFinite(pos.duration) || Math.abs(pos.duration-note.duration)>EPS) return false
+      // One ring for coincident heads, held for the longer written length.
+      if (pair && heads[0].x===heads[1].x && note.duration<Math.max(first.duration,next.duration)) continue
+      const center=pos.x+'/'+pos.y
+      if (centers.has(center)) return false
+      centers.add(center)
+      spans.push({start:note.start,end:note.start+note.duration,pos,staff:note.staff})
+    }
+  }
+  return true
+}
+
+// A low ledger note can cross the midpoint between piano staves. Confirm
+// the staff grid from two different pitches inside the upper staff. Do not
+// extend the normal staff bounds for other marks or for chord symbols.
+function ledgerFits(staff,marks,below) {
+  const step=name=>7*Number(name.at(-1))+'cdefgab'.indexOf(name[0])
+  const bottom=(name,y)=>step(name)+(y-staff.y1)*2/staff.space
+  const anchors=new Set()
+  let base
+  for (const {pitch,at:[,y]} of marks) {
+    if (y<staff.y0-.1*staff.space || y>staff.y1+.1*staff.space) continue
+    anchors.add(step(pitch))
+    base??=Math.round(bottom(pitch,y))
+    if (Math.abs(base-bottom(pitch,y))>.2) return false
+  }
+  return anchors.size>=2 && below.every(({pitch,at:[,y],up})=>up===true &&
+    y<staff.y1+8*staff.space && y<=staff.bottom+.55*staff.space && Math.abs(base-bottom(pitch,y))<=.2)
+}
+
 function matchHeads(measure, bar, marks, page) {
   if (marks.length!==measure.notes.length) return
   const sources=staffMap(measure,bar)
   if (!sources) return
   const printed=new Map(),notes=new Map(),centers=new Set()
+  const ledgers=new Map()
   for (const mark of marks) {
     const staff=sources.get(mark.staff)
-    if (!staff || mark.page!==bar.page || !point(mark.at,2)) return
+    const pitch=pitchNumber(mark.pitch)
+    if (!staff || mark.page!==bar.page || !point(mark.at,2) ||
+        typeof mark.pitch!=='string' || !Number.isFinite(pitch)) return
     const [x,y]=mark.at
-    if (x<=bar.frame[0] || x>=bar.frame[2] || y<=0 || y>=page.height || y<=staff.top || y>=staff.bottom) return
-    const center=staff.id+'/'+x+'/'+y
-    if (centers.has(center)) return
-    centers.add(center)
-    group(printed,staff.id+'/'+pitchNumber(mark.pitch),{x,y,space:staff.space,
+    if (x<=bar.frame[0] || x>=bar.frame[2] || y<=0 || y>=page.height || y<=staff.top) return
+    if (y>=staff.bottom) group(ledgers,mark.staff,mark)
+    group(printed,staff.id+'/'+pitch,{x,y,space:staff.space,up:mark.up,
       spelling:mark.pitch, duration:quarters(mark.length)})
   }
-  for (const note of measure.notes) group(notes,note.staff+'/'+note.pitch,note)
+  if (ledgers.size) {
+    const staves=[...sources.values()]
+    for (const [id,below] of ledgers) {
+      const staff=sources.get(id)
+      const lower=staves[staves.indexOf(staff)+1]
+      if (!lower || staff.id.split('/')[0]!==lower.id.split('/')[0] ||
+          below.some(m=>m.at[1]>=lower.y0-staff.space) ||
+          !ledgerFits(staff,marks.filter(m=>m.staff===id),below)) return
+    }
+  }
+  for (const note of measure.notes) {
+    // Match the written octave. Ties and the audio clock keep the sounding pitch.
+    const shift=note.printedShift
+    if (shift && !note.spelling) return
+    const written=shift ? {...note,pitch:note.pitch+12*shift,
+      spelling:note.spelling.slice(0,-1)+(Number(note.spelling.at(-1))+shift)} : note
+    group(notes,written.staff+'/'+written.pitch,written)
+  }
   const spans=[]
   for (const [key,seq] of notes) {
-    const positions=printed.get(key)
-    if (seq.length!==positions?.length) return
-    seq.sort((a,b)=>a.start-b.start)
-    positions.sort((a,b)=>a.x-b.x)
-    for (const [i,note] of seq.entries()) {
-      const pos=positions[i]
-      if (i && pos.x-positions[i-1].x<=EPS) return
-      if (i && note.start-seq[i-1].start<=EPS) {
-        const prev=positions[i-1], gap=(pos.x-prev.x)/pos.space
-        if (!note.doubled || seq[i-1].doubled || gap<.8 || gap>1.8 ||
-            Math.abs(pos.y-prev.y)>.2*pos.space || pos.spelling!==prev.spelling) return
-      }
-      if (note.spelling && note.spelling!==pos.spelling) return
-      if (!Number.isFinite(pos.duration) || Math.abs(pos.duration-note.duration)>EPS) return
-      spans.push({start:note.start,end:note.start+note.duration,pos,staff:note.staff})
-    }
+    if (!alignPitch(seq,printed.get(key),spans,centers)) return
   }
   // A swapped pair of different pitches is not a usable alignment either.
   const frontier=new Map()
@@ -128,11 +190,14 @@ function appendFrames(frames,measure,base,spans) {
     if (span.end<measure.end-EPS) group(changes,span.end,{add:false,head:span.pos})
   }
   const active=new Set(), first=frames.length
-  for (const start of [...changes.keys()].sort((a,b)=>a-b)) {
+  const times=[...changes.keys()].sort((a,b)=>a-b)
+  for (const [i,start] of times.entries()) {
     for (const {add,head} of changes.get(start)) {
       if (add) active.add(head)
       else active.delete(head)
     }
+    // An end and the next onset can round to opposite sides of a triplet.
+    if (times[i+1]-start<=EPS) continue
     // Bound frame storage on exceptionally dense or malformed polyphony.
     if (active.size>64) {
       frames.length=first

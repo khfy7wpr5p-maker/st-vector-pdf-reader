@@ -174,3 +174,23 @@ test('a failed audio unlock is recoverable and cannot leave scheduled voices',as
   assert.equal(voices.length,3)
   assert.equal(timers.size,1)
 })
+
+test('a one-second display stall preserves the onset of all voices without showing the next measure early',async t=>{
+  const {player,voices,at}=await clock(t)
+  const group=[48,55,64,69,72,76].map(pitch=>({pitch,start:1,duration:.25}))
+  const score={events:[{start:0,pitch:60,duration:1},...group],
+    markers:[],frames:[{start:0,measure:1},{start:1,measure:2}],end:1.25}
+  const shown=[]
+  await player.playScore(score,(_,f)=>shown.push(f.measure),noop)
+  const zero=voices[0].startAt
+  at(zero+.075)
+  assert.deepEqual(shown,[1])
+  // The display timer next runs 1.025 s later. The audio clock kept running.
+  at(zero+1.1)
+  assert.deepEqual(shown,[1,2])
+  assert.equal(voices.length,7)
+  for(const voice of voices.slice(1)) {
+    close(voice.startAt-zero,1)
+    close(voice.endAt-zero,1.25)
+  }
+})

@@ -333,3 +333,18 @@ assert.deepEqual(groups(ensembleBar('raised',2).filter(n=>n.includes('<rest'))),
 assert.equal(readReview(studyPdf({ensemble:{kind:'cue'}})).questions.length,0)
 assert.ok(readReview(studyPdf({ensemble:{kind:'sameSize'}})).questions.length>0)
 console.log('Ties, normal-sized stems, raised rests and ambiguous extra strokes preserved.')
+
+// Two explicit stems carrying a single pitch in two voices. The shared
+// drawing overprints the glyph, but each voice still owns just one slot.
+for (const [kind,expected] of [
+  ['shared',[[217,'4',true],[217,'8',false],[243,'8',false]]],
+  ['adjacent',[[217,'4',true],[231,'2',false]]]
+]) {
+  const r=readReview(studyPdf({ensemble:{kind}}))
+  assert.deepEqual(r.reading.unread,[])
+  assert.deepEqual(r.questions,[])
+  const first=r.bars[1].staves[0][0]
+  const marks=r.marks.filter(m=>m.bar==='2' && m.staff===first && m.at[1]===95)
+  assert.deepEqual(marks.map(m=>[m.at[0],m.length,m.up]),expected)
+}
+console.log('Verified shared and adjacent noteheads with separate stem directions.')
