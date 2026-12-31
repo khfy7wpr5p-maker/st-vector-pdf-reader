@@ -76,3 +76,10 @@ test('invalid timing or impossible pitches do not start playback',()=>{
     assert.equal(timeline([[bar]]),null)
   }
 })
+
+test('a silent cue keeps the printed position and elapsed time without sounding',()=>{
+  const out=timeline([[[div(2),note(60,2,{cue:true}),note(60,2)]]])
+  assert.equal(out.measures[0].notes.length,2)
+  assert.deepEqual(out.events,[{pitch:60,start:1,duration:1}])
+  assert.equal(out.end,2)
+})

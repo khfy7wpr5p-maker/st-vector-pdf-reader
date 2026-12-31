@@ -1,3 +1,4 @@
+import {checkEnsemble} from './ensemble-browser.mjs'
 import {checkAudition,observeAudio,checkRest,checkPendingPage} from './audition.mjs'
 import {checkChanges,checkEvidence,checkChordTurn} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
@@ -126,6 +127,7 @@ try {
       await checkFollowing(page,width,loadPdf)
       await checkDoubledPitch(page,loadPdf)
       await checkSoloRhythm(page,loadPdf)
+      await checkEnsemble(page,loadPdf)
       await checkPrintedTies(page,loadPdf)
       if (width===390) await checkChordTurn(page,loadPdf)
       if (width===390) await checkPendingPage(page,loadPdf)

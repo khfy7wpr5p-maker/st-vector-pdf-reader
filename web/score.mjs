@@ -51,7 +51,7 @@ function readBar(measure) {
         ({'-2':'ff','-1':'f','0':'','1':'s','2':'ss'}[text(el,'alter') ?? '0']) + octave
       row.push({op,spelling,pitch:el.querySelector('rest') ? null : pitch,
         duration:Number(text(el,'duration')),chord:!!el.querySelector('chord'),
-        voice:text(el,'voice') ?? '1',staff:text(el,'staff') ?? '1',
+        cue:!!el.querySelector('cue'),voice:text(el,'voice') ?? '1',staff:text(el,'staff') ?? '1',
         tieStart:!!el.querySelector('tie[type="start"]'),tieStop:!!el.querySelector('tie[type="stop"]')})
     } else if (op === 'forward' || op === 'backup') {
       row.push({op,duration:Number(text(el,'duration'))})
@@ -77,6 +77,7 @@ function soloBass(item,part,previous,row) {
 function placeNote(item,start,duration,part,out,row) {
   if (item.pitch === null) return true
   if (!Number.isInteger(item.pitch) || item.pitch < 0 || item.pitch > 127) return false
+  if (item.cue) return !item.tieStart && !item.tieStop
   const id = [item.staff,item.voice,item.pitch].join('/')
   const source = item.tieStop && start===out.end && !part.ties.has(id)
     ? soloBass(item,part,out.measures.at(-1),row) : id
@@ -162,6 +163,34 @@ export function timeline(parts, labels = []) {
   return out
 }
 
+// MusicXML pitches already carry the performed octave. Accept only paired
+// 8va/8vb directions from the reader, on the same part and staff.
+function validOctaves(doc,rows) {
+  let remaining=doc.querySelectorAll('octave-shift').length
+  if (!remaining) return true
+  for (const part of rows) {
+    let open=null
+    for (const measure of part) for (const el of measure.children) {
+      if (el.localName==='note' && open && el.querySelector('pitch') &&
+          (text(el,'staff')??'1')===open.staff) open.hasNote=true
+      if (el.localName!=='direction') continue
+      for (const shift of el.querySelectorAll('direction-type > octave-shift')) {
+        remaining--
+        const type=shift.getAttribute('type')
+        const staff=text(el,'staff')??'1'
+        const number=shift.getAttribute('number')??'1'
+        if ((shift.getAttribute('size')??'8')!=='8' || el.querySelector('offset') ||
+            !/^[1-9]\d*$/.test(staff) || !/^[1-9]\d*$/.test(number)) return false
+        if (!open && (type==='up' || type==='down')) open={staff,number,hasNote:false}
+        else if (type==='stop' && open?.hasNote && open.staff===staff && open.number===number) open=null
+        else return false
+      }
+    }
+    if (open) return false
+  }
+  return remaining===0
+}
+
 export function inspectScore(result,pages) {
   if (!result.xml) {
     clearEvidence(pages)
@@ -174,7 +203,7 @@ export function inspectScore(result,pages) {
     const id = m.getAttribute('number')
     return id && rows.every(r => r[i]?.getAttribute('number') === id) ? id : ''
   })
-  const score = doc.querySelector('transpose, octave-shift, unpitched') ? null :
+  const score = doc.querySelector('transpose, unpitched') || !validOctaves(doc,rows) ? null :
     timeline(rows.map(row=>row.map(readBar)),labels)
   const {notes,bars} = result
   if (!score || score.measures.length!==bars) {
@@ -193,5 +222,6 @@ export function inspectScore(result,pages) {
   if (notices.length) {
     return {state:'review',notes,bars,notices,score:score.gaps.length ? null : score}
   }
-  return {...result,score}
+  const cues=doc.querySelectorAll('note > cue').length
+  return cues ? {...result,score,cues} : {...result,score}
 }
