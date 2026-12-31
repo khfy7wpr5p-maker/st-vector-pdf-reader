@@ -2,7 +2,8 @@
 let audio, active
 // Queue sound across short main-thread stalls. The display still follows
 // currentTime, and stopAll cancels every queued source on pause or audition.
-const lookaheadSeconds = .75
+// Leave a quarter second of margin over a one-second display stall.
+const lookaheadSeconds = 1.25
 
 export function stopAll() {
   const session = active

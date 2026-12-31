@@ -106,3 +106,5 @@ Okuyucu vurguyu PDF’deki nota başına yerleştirir. Ses yüksekliği, uzatma 
 - **Üçleme.** Motorun tek bir noktalı süreyle ifade edemediği üçleme değerleri kesir olarak taşınır. Örneğin `q1/3` bir dörtlüğün üçte biridir. Aynı ana denk gelen bitiş ve başlangıç tek seferde çizilir.
 
 Eksik, çelişkili veya belirsiz konumlarda okuyucu yalnızca doğrulanmış ölçüyü vurgular. `node --test tests/position.test.mjs` eşleştirme sınırlarını, `node tests/wasm.mjs` PDF’den alınan işaretleri, `npm run test:browser` ise ekrandaki vurguların yerini ve süresini denetler.
+
+Ekran güncellemesi bir saniye kadar geciktiğinde birlikte başlayan seslerin zamanını korumak için okuyucu 1,25 saniyelik sesi önceden planlar. Vurgu ses saatini izler. Durdurma ve akor dinleme işlemleri bekleyen sesleri iptal eder. `node --test tests/playback.test.mjs` gecikmeyi, vurguyu ve iptali birlikte sınar.
