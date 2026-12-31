@@ -1,0 +1,10 @@
+node_modules/
+dist/
+engine/target/
+engine/pkg/
+/engine/.copyist/
+/engine/.prepare-copyist-*/
+*.pdf
+*.mxl
+*.musicxml
+*.log
