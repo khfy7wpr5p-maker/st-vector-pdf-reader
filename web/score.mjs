@@ -66,17 +66,24 @@ function readBar(measure,unreadShifts) {
   return row
 }
 
-// Copyist numbers voices within a measure. A sustained second voice can be
-// numbered 1 when the upper voice disappears at the next barline.
+// Copyist numbers voices within a measure. The lower piano staff has its
+// own block starting at 5. Never search other staves or arbitrary voices.
+function secondVoice({staff,voice}) {
+  if (voice==='1') return '2'
+  if (staff==='2' && voice==='5') return '6'
+}
+
+// An independently held bass can become the only voice at the barline.
 function soloBass(item,part,previous,row) {
-  if (!previous || item.voice!=='1' || !item.staff) return
-  const id = [item.staff,'2',item.pitch].join('/')
+  const upper = item.voice, bass = secondVoice(item)
+  if (!previous || !bass || !item.staff) return
+  const id = [item.staff,bass,item.pitch].join('/')
   if (!part.ties.has(id)) return
   const staff = part.index+'/'+item.staff
   const notes = previous.notes.filter(n=>n.staff===staff)
-  if (notes.some(n=>n.voice!=='1' && n.voice!=='2') || !notes.some(n=>n.voice==='1')) return
-  if (row.some(n=>n.op==='note' && n.staff===item.staff && n.voice!=='1')) return
-  if (notes.some(n=>n.voice==='2' && n.pitch===item.pitch && n.spelling===item.spelling &&
+  if (notes.some(n=>n.voice!==upper && n.voice!==bass) || !notes.some(n=>n.voice===upper)) return
+  if (row.some(n=>n.op==='note' && n.staff===item.staff && n.voice!==upper)) return
+  if (notes.some(n=>n.voice===bass && n.pitch===item.pitch && n.spelling===item.spelling &&
       Math.abs(n.start+n.duration-previous.end)<=EPS)) return id
 }
 

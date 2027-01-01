@@ -86,6 +86,31 @@ test('a held bass may become the only voice at the barline without stealing the 
   assert.equal(timeline([[[div(1),note(60,4,{...bass,tieStart:true})],[note(60,2,stop)]]]),null)
   assert.equal(timeline([[[...first.slice(0,-1),note(60,3,{...bass,tieStart:true})],[note(60,2,stop)]]]),null)
 })
+test('a held chord can become the only voice on the lower piano staff',()=>{
+  const top={staff:'1',voice:'1'}
+  const moving={staff:'2',voice:'5'}
+  const bass={staff:'2',voice:'6',tieStart:true}
+  const stop={...moving,tieStop:true}
+  const back={op:'backup',duration:2}
+  const first=[div(1),note(72,2,top),back,note(55,2,moving),back,
+    note(48,2,{...bass,spelling:'c3'}),note(55,2,{...bass,chord:true})]
+  const last=[note(72,2,top),back,note(48,2,{...stop,spelling:'c3'}),note(55,2,{...stop,chord:true})]
+  const out=timeline([[first,last]])
+  assert.deepEqual(out?.events.filter(n=>n.pitch<72),[
+    {pitch:55,start:0,duration:2},{pitch:48,start:0,duration:4},{pitch:55,start:0,duration:4},
+  ])
+  assert.deepEqual(out.measures[1].notes.map(n=>n.voice),['1','5','5'])
+  for (const change of [{staff:'1'},{voice:'4'},{spelling:'bs2'},{tieStop:false}]) {
+    const second=last.with(2,{...last[2],...change})
+    assert.equal(timeline([[first,second]]),null)
+  }
+  assert.equal(timeline([[first,[...last,back,note(50,2,{...moving,voice:'6'})]]]),null)
+  const extra=[...first,back,note(50,2,{...moving,voice:'7'})]
+  assert.equal(timeline([[extra,last]]),null)
+  const other=row=>row.map(n=>n.staff==='2'?{...n,staff:'3'}:n)
+  assert.equal(timeline([[other(first),other(last)]]),null)
+})
+
 test('invalid timing or impossible pitches do not start playback',()=>{
   for (const bar of [[note(60,2)], [div(1),note(61,0)], [div(1),note(60.5,4)],
     [div(1),note(60,1,{chord:true})],[div(2),{op:'backup',duration:1},note(67,4)]]) {
