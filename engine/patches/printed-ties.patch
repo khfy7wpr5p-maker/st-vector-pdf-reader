@@ -1,0 +1,101 @@
+diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
+index 0fb3cb1..649d74d 100644
+--- a/crates/fm-vector/src/read.rs
++++ b/crates/fm-vector/src/read.rs
+@@ -2763,3 +2763,10 @@ fn read_system(
+     let mut slur_stems: BTreeMap<String, Option<bool>> = BTreeMap::new();
+-    let bot_last = mine.last().unwrap().bottom();
++    // Extend the search only as far as a printed bass chord can reach.
++    let normal_bottom = mine.last().unwrap().bottom() + 6.0 * sp;
++    let chord_bottom = per_bar.iter()
++        .flat_map(|bar| &bar[mine.len() - 1])
++        .filter(|e| e.heads.len() > 1)
++        .flat_map(|e| &e.heads)
++        .map(|h| h.y + sp)
++        .fold(normal_bottom, f64::max);
+     let mut curve_doubts: Vec<(usize, usize, usize, &'static str)> = Vec::new();
+@@ -2777,3 +2784,3 @@ fn read_system(
+             && top0 - 6.0 * sp < c.y0
+-            && c.y0 < bot_last + 6.0 * sp)
++            && c.y0 < chord_bottom)
+         {
+@@ -2781,2 +2788,6 @@ fn read_system(
+         }
++        let low = c.y0 >= normal_bottom;
++        if low && (!c.level(sp) || c.over() || c.y1 - c.y0 >= 1.5 * sp) {
++            continue;
++        }
+         let cy = (c.y0 + c.y1) / 2.0;
+@@ -2935,3 +2946,3 @@ fn read_system(
+             let within = c.x1 < right - 2.0 * sp && later;
+-            if within && rings_on((c.x0, c.x1, c.y0, c.y1), ev(a), &lands, sp) {
++            if !low && within && rings_on((c.x0, c.x1, c.y0, c.y1), ev(a), &lands, sp) {
+                 let marks = &mut per_bar[a.0][si][a.1].marks;
+@@ -3002,9 +3013,56 @@ fn read_system(
+                 let is_tie = match bnext {
+-                    None => true,
++                    None => !low,
+                     // (a tie's two ends stand at one height: a curve that slants is a slur's)
+                     Some(bn) => {
+-                        bn != a
+-                            && ev(bn).heads.iter().any(|h| (h.y - hy).abs() < 0.2 * sp)
+-                            && next == Some(bn)
+-                            && c.level(sp)
++                        let from = ev(a);
++                        let to = ev(bn);
++                        let same = |h: &Glyph| (h.y - hy).abs() < 0.2 * sp;
++                        let anchored = || {
++                            from.grace.is_none() && to.grace.is_none()
++                                && curve_ends_by((c.x0, c.y0, c.y1), ha, sp)
++                                && to.heads.iter().any(|h| same(h) && ends_at(c.x1, h, sp))
++                        };
++                        // Two aligned voices must fill the same span to the barline.
++                        // Do not skip a rest, an unfilled beat or a fresh bass attack.
++                        let crosses_voice = || {
++                            if bn.0 != a.0 + 1 || c.over() || from.up != Some(false)
++                                || to.up != from.up || !anchored()
++                                || !next.is_some_and(|u| u.0 == a.0 && other_voice(u))
++                                || per_bar[bn.0][si].iter().any(|e| e.x < to.x - 0.5 * sp)
++                            {
++                                return false;
++                            }
++                            let mut aligned = false;
++                            let mut span = Q::ZERO;
++                            for (i, e) in per_bar[a.0][si].iter().enumerate() {
++                                if i == a.1 || e.x < from.x - 0.5 * sp {
++                                    continue;
++                                }
++                                if !e.is_note() || e.grace.is_some() || !other_voice((a.0, i)) {
++                                    return false;
++                                }
++                                aligned |= e.x <= from.x + 0.5 * sp;
++                                span += e.takes();
++                            }
++                            aligned && span == from.takes()
++                        };
++                        // Beyond the normal band only accept two printed lowest
++                        // heads, with the curve immediately beneath both.
++                        let bass_pair = || {
++                            // The next equal pitch alone could skip another bass or a rest.
++                            let adjacent = (bn.0 == a.0 && bn.1 == a.1 + 1)
++                                || (bn.0 == a.0 + 1 && bn.1 == 0
++                                    && a.1 + 1 == per_bar[a.0][si].len());
++                            adjacent && si + 1 == mine.len() && anchored() && !tied_already(hk)
++                                && [from, to].iter().all(|e| {
++                                    e.heads.len() > 1 && e.heads.iter().all(|h| h.y <= hy + 0.2 * sp)
++                                })
++                                && (0.0..sp).contains(&(c.ya - hy))
++                        };
++                        bn != a && c.level(sp) && to.heads.iter().any(same)
++                            && if low {
++                                next == Some(bn) && bass_pair()
++                            } else {
++                                next == Some(bn) || crosses_voice()
++                            }
+                     }
+@@ -3032,2 +3090,5 @@ fn read_system(
+         }
++        if low {
++            continue; // Never introduce slurs or system continuations outside the normal band.
++        }
+         // (a flat curve that ends at a head and is no tie as read: was it one?)

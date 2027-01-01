@@ -1,0 +1,69 @@
+diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
+index ca2d85f..0fb3cb1 100644
+--- a/crates/fm-vector/src/read.rs
++++ b/crates/fm-vector/src/read.rs
+@@ -2504,17 +2504,4 @@ fn read_system(
+         sig.clear();
+     }
+-    // where the system's clefs, key and time end
+-    let opening_end = staff_glyphs
+-        .iter()
+-        .flatten()
+-        .filter(|g| {
+-            g.x0 < first_event
+-                && (smufl::clef(g.code).is_some()
+-                    || smufl::is_time(g.code)
+-                    || sig.iter().any(|s| (s.x0 - g.x0).abs() < 0.3 * sp))
+-        })
+-        .map(|g| g.x1 + 0.1)
+-        .fold(f64::MIN, f64::max)
+-        .max(left);
+     let ev_x: Vec<f64> = staff_glyphs
+         .iter()
+@@ -2589,4 +2576,40 @@ fn read_system(
+         first_piece,
+     );
++    // The tentative key can include a chord's accidentals, or stop after
++    // just two signs in a column. Check the entire group after the real key.
++    // Each sign needs a different, unambiguous head at the first onset.
++    let mut signs = g0.iter().filter(|g| {
++        g.x0 >= keys.opening_end && g.x0 < first_event && smufl::accidental(g.code).is_some()
++    });
++    let mut matched = BTreeSet::new();
++    let opening_chord = sig.len() > 1
++        && signs.all(|g| {
++            let mut heads = g0.iter().enumerate().filter(|(_, h)| {
++                smufl::head(h.code).is_some()
++                    && (h.x0 - first_event).abs() < 0.3 * sp
++                    && (h.y - g.y).abs() < 0.3 * sp
++                    && h.x0 - g.x1 >= -0.1 * sp
++                    && h.x0 - g.x1 < 4.0 * sp
++            });
++            matches!((heads.next(), heads.next()), (Some((i, _)), None) if matched.insert(i))
++        })
++        && matched.len() > 1;
++    if opening_chord {
++        sig.retain(|g| g.x0 < keys.opening_end);
++    }
++    // where the system's clefs, key and time end
++    let opening_end = staff_glyphs
++        .iter()
++        .flatten()
++        .filter(|g| {
++            g.x0 < first_event
++                && (smufl::clef(g.code).is_some()
++                    || smufl::is_time(g.code)
++                    || sig.iter().any(|s| (s.x0 - g.x0).abs() < 0.3 * sp))
++        })
++        .map(|g| g.x1 + 0.1)
++        .fold(f64::MIN, f64::max)
++        .max(left)
++        .max(keys.opening_end);
+     for (gs, sig) in staff_glyphs.iter_mut().zip(&keys.inner) {
+         gs.retain(|g| {
+@@ -2595,5 +2618,4 @@ fn read_system(
+         });
+     }
+-    let opening_end = opening_end.max(keys.opening_end);
+     let bar_keys = common_keys(&keys, carry.fifths);
+     let fifths = bar_keys[0];
