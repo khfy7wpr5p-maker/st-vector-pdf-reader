@@ -39,10 +39,17 @@ function reset() {
 function failure(error) {
   reset()
   el('reader').dataset.status = 'error'
-  el('message').textContent = error.name === 'PasswordException'
+  el('message').textContent = error?.name === 'PasswordException'
     ? 'Parola korumalı PDF açılamıyor.'
-    : error.message?.includes('sayfa') || error.message?.includes('MB')
+    : error?.message?.includes('sayfa') || error?.message?.includes('MB')
       ? error.message : 'PDF açılamadı. Dosyayı kontrol edip tekrar deneyin.'
+}
+
+// An event handler must not reset a newer document when its own work fails late.
+function runForSession(session, task) {
+  task.catch(error=>{
+    if (current===session && !session.abort.signal.aborted) failure(error)
+  })
 }
 
 function position(node,box,page) {
@@ -167,7 +174,7 @@ function follow(session,marker,frame) {
   if (page && page !== session.index+1) {
     if (session.paint?.page !== page && session.failedPage !== page) {
       clearPointers(session)
-      show(session,page-1)
+      runForSession(session,show(session,page-1))
     }
     return
   }
@@ -293,10 +300,14 @@ function present(session,result) {
   el('reader').dataset.status = 'done'
 }
 
-async function read(file) {
+function read(file) {
   reset()
   const session = {abort:new AbortController()}
   current = session
+  runForSession(session,readDocument(session,file))
+}
+
+async function readDocument(session,file) {
   const {signal} = session.abort
   const started = performance.now()
   el('reader').dataset.status = 'busy'
@@ -313,7 +324,7 @@ async function read(file) {
     })
     signal.throwIfAborted()
     Object.assign(session,info)
-    el('document').textContent = file?.name ?? 'Örnek çalışma · Üç ölçü'
+    el('document').textContent = file ? file.name.trim() || 'PDF belgesi' : 'Örnek çalışma · Üç ölçü'
     await show(session,0)
     signal.throwIfAborted()
     const route = chooseRoute(session.pages)
@@ -322,8 +333,7 @@ async function read(file) {
     signal.throwIfAborted()
     session.ms = Math.round(performance.now()-started)
     present(session,inspectScore(result,session.pages))
-  } catch (e) { if (!signal.aborted) failure(e) }
-  finally { clearTimeout(timeout) }
+  } finally { clearTimeout(timeout) }
 }
 
 function download(text, name, type) {
@@ -341,8 +351,8 @@ el('file').onchange = event => {
   if (file) read(file)
 }
 el('demo').onclick = () => read()
-el('prev').onclick = () => show(current,current.index-1)
-el('next').onclick = () => show(current,current.index+1)
+el('prev').onclick = () => runForSession(current,show(current,current.index-1))
+el('next').onclick = () => runForSession(current,show(current,current.index+1))
 el('xml').onclick = () => download(current.xml,'nota.musicxml','application/vnd.recordare.musicxml+xml')
 el('report').onclick = () => {
   const {pages,engine,ms} = current
@@ -401,7 +411,7 @@ el('play').onclick = () => {
   if (session.playing || session.pausedAt!=null) {
     stopAll()
     finishScore(session)
-    if (session.index!==0) show(session,0)
+    if (session.index!==0) runForSession(session,show(session,0))
     return
   }
   startScore(session,0)

@@ -47,13 +47,13 @@ function readBar(measure,unreadShifts) {
       }
     } else if (op === 'harmony') {
       const raw = text(el,'offset') ?? '0'
-      const offset = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN
+      const offset = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) ? Number(raw) : Number.NaN
       row.push({op,symbol:symbolOf(el),offset,staff:text(el,'staff'),
         placement:el.getAttribute('placement') ?? 'above'})
     } else if (op === 'note') {
       if (el.querySelector('grace')) continue
       const octave = text(el,'octave')
-      const pitch = /^[0-9]$/.test(octave) ? 12*(Number(octave)+1)+keys[text(el,'step')]+Number(text(el,'alter') ?? '0') : NaN
+      const pitch = /^[0-9]$/.test(octave) ? 12*(Number(octave)+1)+keys[text(el,'step')]+Number(text(el,'alter') ?? '0') : Number.NaN
       const spelling = text(el,'step')?.toLowerCase() +
         ({'-2':'ff','-1':'f','0':'','1':'s','2':'ss'}[text(el,'alter') ?? '0']) + octave
       row.push({op,spelling,pitch:el.querySelector('rest') ? null : pitch,

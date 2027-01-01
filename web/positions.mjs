@@ -16,19 +16,19 @@ function sourcePage(bar, sizes, pages) {
 }
 
 function quarters(token) {
-  if (typeof token!=='string') return NaN
+  if (typeof token!=='string') return Number.NaN
   // Tuplets whose exact elapsed time cannot be written as one dotted note.
   const fraction=/^q([1-9]\d{0,5})\/([1-9]\d{0,5})$/.exec(token)
   if (fraction) return Number(fraction[1])/Number(fraction[2])
   const parts = /^(00|0|1|2|4|8|16|32|64|128|256)(\.{0,4})$/.exec(token)
-  if (!parts) return NaN
+  if (!parts) return Number.NaN
   const base = parts[1]==='00' ? 16 : parts[1]==='0' ? 8 : 4/Number(parts[1])
   return base * (2 - 2**(-parts[2].length))
 }
 
 function pitchNumber(name) {
   const parsed = /^([a-g])(ss|ff|s|f)?([0-9])$/.exec(name)
-  if (!parsed) return NaN
+  if (!parsed) return Number.NaN
   const [,step,alter='',octave] = parsed
   return (Number(octave)+1)*12 + ({c:0,d:2,e:4,f:5,g:7,a:9,b:11})[step] +
     ({ss:2,ff:-2,s:1,f:-1,'':0})[alter]

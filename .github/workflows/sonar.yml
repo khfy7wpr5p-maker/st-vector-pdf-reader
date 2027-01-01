@@ -19,7 +19,7 @@ jobs:
     name: Collect test coverage and Clippy findings
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -28,14 +28,17 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
-      - name: Collect JavaScript unit coverage
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - name: Collect Node coverage from the unit tests
         run: |
-          mkdir reports
-          node --experimental-test-coverage --test-coverage-include='web/*.mjs' \
-            --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=lcov --test-reporter-destination=reports/lcov.info \
-            --test tests/*.test.mjs
-          grep -q '^SF:web/' reports/lcov.info
+          mkdir -p reports/v8
+          NODE_V8_COVERAGE="$PWD/reports/v8" npm test
+      - name: Build the pinned reader for the Python and browser tests
+        run: |
+          rustup target add wasm32-unknown-unknown
+          python3 -B scripts/prepare-copyist.py
+          cargo build --manifest-path engine/Cargo.toml --release --locked --target wasm32-unknown-unknown
+          test -s engine/target/wasm32-unknown-unknown/release/vpr.wasm
       - name: Collect Python coverage on synthetic benchmark fixtures
         run: |
           sudo apt-get update -qq
@@ -43,9 +46,14 @@ jobs:
           /usr/bin/python3 -B -m coverage run --branch --include='bench/*.py' \
             --omit='bench/test_*.py' -m unittest discover -s bench -v
           /usr/bin/python3 -B -m coverage xml -o reports/coverage.xml
+      - name: Merge Chromium and Node coverage on the original web sources
+        run: |
+          node scripts/build.mjs --with-engine
+          node_modules/.bin/playwright install --only-shell chromium
+          VPR_COVERAGE_DIR=reports npm run test:browser
+          grep -Fxq 'SF:web/app.mjs' reports/lcov.info
       - name: Check the reader's Rust interface
         run: |
-          python3 -B scripts/prepare-copyist.py
           rustup component add clippy
           cargo clippy --locked --manifest-path engine/Cargo.toml --no-deps \
             --message-format=json > reports/clippy.json

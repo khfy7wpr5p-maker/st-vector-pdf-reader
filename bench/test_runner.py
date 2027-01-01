@@ -1,8 +1,12 @@
+from contextlib import chdir
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from measure import measure
 from runner import ROOT, WASM, run_engine, pdf_pages
 from test_scores import score, note
 
@@ -68,6 +72,25 @@ class Engines(unittest.TestCase):
         cli = self.stub(f"assert len(sys.argv) == 7\n(out/'x.xml').write_bytes({score(note())!r})")
         info, _ = run_engine("audiveris", path, cli, 5)
         self.assertEqual(info["status"], "read")
+
+    def test_invalid_measurement_requests_fail_before_creating_output(self):
+        with chdir(self.doc.parent), patch.dict(os.environ, AUDIVERIS=str(self.doc)):
+            # The PDF exists but is not an executable launcher.
+            for args in [("audiveris", 1, self.doc), ("copyist", 1, Path(self.doc.name)),
+                         ("other", 1, self.doc), ("copyist", 0, self.doc)]:
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    measure(*args)
+            self.assertFalse(Path("stdout").exists())
+
+    def test_timeout_reaps_the_isolated_engine(self):
+        cli = self.stub("import os\nprint(os.getpid(), os.getpgrp(), flush=True)\ntime.sleep(10)")
+        with chdir(self.doc.parent), patch.dict(os.environ, AUDIVERIS=cli):
+            _, info = measure("audiveris", 1, self.doc)
+            self.assertEqual(info["status"], "timeout")
+            pid, group = map(int, Path("stdout").read_text().split())
+            self.assertEqual(group, pid)
+            with self.assertRaises(ProcessLookupError):
+                os.getpgid(pid)
 
     def test_timeout_missing_multiple_and_invalid_are_not_success(self):
         for script, status in [("time.sleep(4)", "timeout"), ("", "no-export"),

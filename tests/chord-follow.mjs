@@ -72,6 +72,12 @@ export async function checkEvidence(page) {
         inspect(truncated),
         inspectScore({...reading,xml:truncated.replace(/<harmony[^>]*>.*?<\/harmony>/g,'')},
           pages.map(p=>({...p,chords:[]}))).state,
+        inspect(decorate('+.5')),
+        inspect(decorate('1.')),
+        inspect(decorate('-0')),
+        inspect(decorate('1e0')),
+        inspect(decorate('1.2.3')),
+        inspect(decorate('0'.repeat(12000)+'x')),
       ]
     } finally {controller.abort()}
   })
@@ -80,6 +86,9 @@ export async function checkEvidence(page) {
   for (const row of results.slice(9,11)) assert.deepEqual(row,['review',false,3,[null,null,null]])
   for (const row of results.slice(11,13)) assert.deepEqual(row,['review',false,0,[null,null,null]])
   assert.equal(results[13],'review')
+  for (const [i,offset] of [0.5,1,0].entries())
+    assert.deepEqual(results[14+i],['ready',true,3,[offset,4,8]])
+  for (const row of results.slice(17)) assert.deepEqual(row,['review',false,3,[null,4,8]])
 }
 
 export async function checkChordTurn(page,loadPdf) {

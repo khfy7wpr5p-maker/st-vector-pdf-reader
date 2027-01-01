@@ -1,5 +1,6 @@
 import {checkEnsemble} from './ensemble-browser.mjs'
 import {checkWorkerIntegrity} from './worker-integrity.mjs'
+import {checkSession} from './session.mjs'
 import {checkAudition,observeAudio,checkRest,checkPendingPage} from './audition.mjs'
 import {checkChanges,checkEvidence,checkChordTurn} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
@@ -11,6 +12,9 @@ import {checkHeads,checkFollowing,checkDoubledPitch,checkSoloRhythm,checkPrinted
 import {examplePdf} from '../web/sample.mjs'
 
 const {chromium} = createRequire(import.meta.url)('playwright')
+const coverageDir=process.env.VPR_COVERAGE_DIR
+const coverage=coverageDir && await import('./coverage.mjs')
+const samples=[]
 const server = spawn(process.execPath,['scripts/serve.mjs'],{
   env:{...process.env,PORT:'0'}, stdio:['ignore','pipe','inherit'],
 })
@@ -37,6 +41,7 @@ try {
         failures.push(target.origin)
     })
     if (width===390) await holdCanvas(page)
+    if (coverage) await page.coverage.startJSCoverage({resetOnNavigation:false})
     await page.goto(url)
     await page.getByRole('button',{name:'Örneği aç'}).click()
     const input = page.locator('#file')
@@ -126,6 +131,7 @@ try {
       await checkChanges(page,loadPdf)
       if (width===390) await checkRest(page,loadPdf)
       if (width===1280) await checkEvidence(page)
+      if (width===1280) await checkSession(page,loadPdf)
       await checkFollowing(page,width,loadPdf)
       await checkDoubledPitch(page,loadPdf)
       await checkSoloRhythm(page,loadPdf)
@@ -152,9 +158,11 @@ try {
     assert.ok(await page.locator('#report').isDisabled())
     assert.equal(await page.locator('#marker').isVisible(),false)
     assert.deepEqual(failures,[])
+    if (coverage) samples.push(await coverage.collectBrowser(page,url))
     console.log('Browser passed at',width,'px, engine',state)
     await page.close()
   }
+  if (coverage) await coverage.writeReport(coverageDir,samples)
 } finally {
   await browser?.close()
   server.kill()

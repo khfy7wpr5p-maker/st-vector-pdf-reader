@@ -22,6 +22,7 @@
       <div><h1>Nota inceleme</h1><p>PDF’niz bu cihazda kalır. En fazla 12 MB ve 32 sayfa.</p></div>
       <div class="actions">
         <button id="demo">Örneği aç</button>
+        <label for="file" hidden>PDF seç</label>
         <input type="file" id="file" accept=".pdf,application/pdf" hidden>
         <button class="primary" id="open"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h7l2 3h9v12H3V8Zm9 3v6m-3-3h6"/></svg>PDF seç</button>
       </div>
@@ -30,7 +31,7 @@
     <div id="work" hidden>
       <section class="paper" aria-labelledby="document">
         <div class="toolbar">
-          <div class="docline"><h2 id="document"></h2><span class="tag" id="kind"></span><span id="measure" role="status" class="tag" hidden></span></div>
+          <div class="docline"><h2 id="document">PDF belgesi</h2><span class="tag" id="kind"></span><span id="measure" role="status" class="tag" hidden></span></div>
           <div class="pager">
             <button id="prev" aria-label="Önceki sayfa">‹</button>
             <span id="number"></span>
