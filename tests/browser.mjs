@@ -1,4 +1,5 @@
 import {checkEnsemble} from './ensemble-browser.mjs'
+import {checkWorkerIntegrity} from './worker-integrity.mjs'
 import {checkAudition,observeAudio,checkRest,checkPendingPage} from './audition.mjs'
 import {checkChanges,checkEvidence,checkChordTurn} from './chord-follow.mjs'
 import {createRequire} from 'node:module'
@@ -59,6 +60,7 @@ try {
     assert.equal(state,installed?'ready':'missing')
     assert.equal(await page.locator('#xml').isEnabled(),installed)
     if (installed) {
+      if (width===1280) await checkWorkerIntegrity(page)
       await page.locator('#play').click()
       assert.equal(await page.locator('#play').textContent(),'Durdur')
       const waitForChord = (name) => page.waitForFunction(

@@ -1,11 +1,15 @@
+import integrity from './reader-integrity.mjs'
+
 self.onmessage = async ({data: bytes}) => {
   try {
-    const response = await fetch('./reader.wasm')
+    if (!integrity) return self.postMessage({state:'missing'})
+    // The build pins the local module. A PDF only enters the instance's data memory.
+    const response = await fetch('./reader.wasm', {mode:'same-origin', redirect:'error', integrity})
     if (!response.ok) {
       self.postMessage({state:response.status === 404 ? 'missing' : 'error'})
       return
     }
-    const {instance} = await WebAssembly.instantiate(await response.arrayBuffer())
+    const {instance} = await WebAssembly.instantiateStreaming(response)
     const engine = instance.exports
     const input = engine.prepare(bytes.length)
     if (!input) throw new Error('size')

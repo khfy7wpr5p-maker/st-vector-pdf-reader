@@ -7,10 +7,9 @@ import subprocess
 import tempfile
 import sys
 
+from measure import ROOT, WASM
 from scores import InvalidScore, LIMIT, read_score, require
 
-ROOT = Path(__file__).resolve().parents[1]
-WASM = ROOT / "engine/target/wasm32-unknown-unknown/release/vpr.wasm"
 AUDIVERIS = "5.11.0"
 
 
@@ -22,11 +21,14 @@ def pdf_pages(path):
     return int(match[1])
 
 
-def measure(cmd, work, timeout):
+def measure(engine, pdf, audiveris, work, timeout):
     # An engine forked directly from the corpus process inherits its RSS high-water floor.
-    args = [sys.executable, "-I", "-S", ROOT / "bench/measure.py", work, str(round(timeout * 1000)), *cmd]
+    args = [sys.executable, "-I", "-S", ROOT / "bench/measure.py", engine, str(round(timeout * 1000)), pdf]
+    env = os.environ.copy()
+    if engine == "audiveris":
+        env["AUDIVERIS"] = os.fspath(audiveris) if audiveris else ""
     try:
-        return json.loads(subprocess.check_output(args, stderr=subprocess.DEVNULL))
+        return json.loads(subprocess.check_output(args, cwd=work, env=env, stderr=subprocess.DEVNULL))
     except (subprocess.CalledProcessError, ValueError) as exc:
         raise OSError("measurement failed") from exc
 
@@ -62,12 +64,8 @@ def run_engine(engine, pdf, audiveris, timeout, pages=None):
         work = Path(workspace)
         out = work / "out"
         out.mkdir()
-        if engine == "copyist":
-            cmd = ["node", ROOT / "bench/copyist.mjs", WASM, pdf, out / "score.musicxml"]
-        else:
-            cmd = [audiveris, "-batch", "-export", "-output", out, "--", pdf]
         try:
-            code, info = measure(cmd, work, timeout)
+            code, info = measure(engine, pdf, audiveris, work, timeout)
         except OSError:
             return {"status": "launch-error"}, {}
         if info["status"] == "timeout":

@@ -184,7 +184,9 @@ function applyOctaves(part,directions,notes) {
   notes.sort((a,b)=>a.start-b.start)
   let i=0
   for (const direction of [...directions,null]) {
-    while (i<notes.length && (!direction || notes[i].start<direction.start-EPS)) {
+    // At a boundary apply the direction first. The final pass drains the bar.
+    const boundary=direction ? direction.start-EPS : Number.POSITIVE_INFINITY
+    while (i<notes.length && notes[i].start<boundary) {
       const note=notes[i++]
       if (part.octave?.staff===note.staff) {
         part.octave.hasNote=true

@@ -7,8 +7,29 @@ import subprocess
 import sys
 import time
 
+ROOT = Path(__file__).resolve().parents[1]
+WASM = ROOT / "engine/target/wasm32-unknown-unknown/release/vpr.wasm"
 
-def measure(cmd, work, timeout):
+
+def engine_command(engine, pdf, out):
+    if not pdf.is_absolute() or not pdf.is_file():
+        raise ValueError("expected an absolute input file")
+    if engine == "copyist":
+        return ["node", ROOT / "bench/copyist.mjs", WASM, pdf, out / "score.musicxml"]
+    if engine == "audiveris":
+        # Only the launcher configured by the parent is executable. The PDF is data.
+        launcher = Path(os.environ["AUDIVERIS"])
+        if not launcher.is_absolute() or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise ValueError("invalid Audiveris launcher")
+        return [launcher, "-batch", "-export", "-output", out, "--", pdf]
+    raise ValueError("unknown engine")
+
+
+def measure(engine, timeout, pdf):
+    if timeout <= 0:
+        raise ValueError("expected a positive timeout")
+    work = Path.cwd()
+    cmd = engine_command(engine, pdf, work / "out")
     # wait4 measures only this job. RUSAGE_CHILDREN would mix previous invocations.
     start = time.monotonic()
     with (work / "stdout").open("wb") as log, subprocess.Popen(
@@ -39,4 +60,5 @@ def measure(cmd, work, timeout):
 
 
 if __name__ == "__main__":
-    print(json.dumps(measure(sys.argv[3:], Path(sys.argv[1]), int(sys.argv[2]) / 1000)))
+    engine_name, timeout_ms, input_path = sys.argv[1:]
+    print(json.dumps(measure(engine_name, int(timeout_ms) / 1000, Path(input_path))))

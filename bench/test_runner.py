@@ -38,6 +38,37 @@ class Engines(unittest.TestCase):
         self.assertGreater(result["peak_kib"], 0)
         self.assertGreater(result["ms"], 0)
 
+    def test_unknown_engine_cannot_launch_a_configured_program(self):
+        marker = self.doc.with_name("started")
+        cli = self.stub("pathlib.Path(__file__).with_name('started').touch()")
+        info, bars = run_engine("other", self.doc, cli, 5)
+        self.assertFalse(marker.exists())
+        self.assertEqual((info["status"], bars), ("launch-error", {}))
+
+    def test_measurement_helper_rejects_raw_and_extra_arguments(self):
+        import sys
+        helper = [sys.executable, "-I", "-S", ROOT / "bench/measure.py"]
+        marker = self.doc.with_name("started")
+        program = self.doc.with_name("local program")
+        program.write_text("#!/usr/bin/env python3\nfrom pathlib import Path\n"
+                           "Path(__file__).with_name('started').touch()\n")
+        program.chmod(0o700)
+        for args in [[self.doc.parent, "1000", program],
+                     ["copyist", "1000", self.doc, "extra"],
+                     ["unknown", "1000", self.doc],
+                     ["copyist", "0", self.doc]]:
+            with self.subTest(args=args):
+                result = subprocess.run([*helper, *args], cwd=self.doc.parent, capture_output=True)
+                self.assertFalse(marker.exists())
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_option_like_pdf_name_is_only_an_input(self):
+        path = self.doc.with_name("-batch test.pdf")
+        self.doc.rename(path)
+        cli = self.stub(f"assert len(sys.argv) == 7\n(out/'x.xml').write_bytes({score(note())!r})")
+        info, _ = run_engine("audiveris", path, cli, 5)
+        self.assertEqual(info["status"], "read")
+
     def test_timeout_missing_multiple_and_invalid_are_not_success(self):
         for script, status in [("time.sleep(4)", "timeout"), ("", "no-export"),
                                ("sys.exit(1)", "process-error"),
@@ -76,9 +107,7 @@ class Engines(unittest.TestCase):
                 self.assertTrue(bars)
 
     def test_peak_is_not_the_parent_holding_all_references(self):
-        from runner import measure
-        import sys
         overhead = bytearray(64 * 1024 * 1024)
-        with tempfile.TemporaryDirectory() as tmp:
-            _, result = measure([sys.executable, "-I", "-S", "-c", "pass"], Path(tmp), 10)
+        result, _ = run_engine("audiveris", self.doc, self.stub("pass"), 10)
+        self.assertEqual(result["status"], "no-export")
         self.assertLess(result["peak_kib"], len(overhead) // 1024)

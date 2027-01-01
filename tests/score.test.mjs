@@ -6,6 +6,22 @@ const note = (pitch,duration,extra={})=>({op:'note',pitch,duration,...extra})
 const label = (symbol,offset=0)=>({op:'harmony',symbol,offset})
 const div = value=>({op:'divisions',value})
 
+test('octave lines follow each staff across barlines and backups without changing audio',()=>{
+  const shift = type=>({op:'octave',type,staff:'1',number:'1',size:'8'})
+  for (const [type,amount] of [['up',1],['down',-1]]) {
+    const first=[div(1),note(60,1),shift(type),note(64,1)]
+    const last=[note(61,1),shift('stop'),note(62,1),
+      {op:'backup',duration:2},note(63,1,{voice:'2'}),note(65,1,{staff:'2'})]
+    const out=timeline([[first,[note(60,1)],last]])
+    assert.deepEqual(out.measures.flatMap(bar=>bar.notes.map(n=>n.printedShift)),
+      [undefined,amount,amount,amount,undefined,amount,undefined])
+    const plain=[first,[note(60,1)],last].map(row=>row.filter(item=>item.op!=='octave'))
+    assert.deepEqual(out.events,timeline([plain]).events)
+  }
+  assert.equal(timeline([[[div(1),shift('up'),shift('stop'),note(60,1)]]]),null)
+  assert.equal(timeline([[[div(1),shift('down'),note(60,1)]]]),null)
+})
+
 test('only notes sound, harmony markers use the XML cursor and offsets',()=>{
   const out = timeline([[
     [div(2),label('Am'),note(69,4),label('E',-1),note(64,4)],
