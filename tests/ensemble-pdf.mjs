@@ -1,5 +1,5 @@
 // Short, independent rhythm drills for one part and a two-staff accompaniment.
-export function drawEnsemble(objects,{kind='gap',staff=0}) {
+export function drawEnsemble(objects,{kind='gap',staff=0,missing,shortStaff}) {
   const stream=t=>'<< /Length '+t.length+' >>\nstream\n'+t+'\nendstream'
   const shapes=[
     ['black','E0A4','0 0 m 0 165 300 165 300 0 c 300 -165 0 -165 0 0 c f'],
@@ -8,6 +8,7 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
   ]
   const codes=[]
   const between=['pairedTriplet','orphanDigit','twoDigits'].includes(kind)
+  if(kind==='fermata') shapes[2]=['fermata','E4C0','26 w 5 0 m 50 190 250 190 295 0 c S 45 w 150 0 m 150 30 l S']
   if (kind==='triplet'||between) shapes[2]=['three','E883','26 w 45 125 m 230 195 275 40 125 0 c 275 0 230 -165 30 -100 c S']
   for (const [i,[name,code,drawing]] of shapes.entries()) {
     codes.push('<'+(88+i).toString(16)+'> <'+code+'>')
@@ -21,19 +22,75 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
   const out=['0.8 w']
   const glyph=(x,y,ch,size=40)=>out.push('BT /M '+size+' Tf '+x+' '+y+' Td ('+ch+') Tj ET')
   const vertical=(x,lo,hi)=>out.push(x+' '+lo+' m '+x+' '+hi+' l S')
-  const levels=[360,215,between?95:kind==='ledger'?121:70]
+  const crossing=kind==='switchHands'||kind==='otherHand'
+  const levels=[360,215,between?95:kind==='ledger'||crossing?121:70]
   vertical(38,levels[2],400)
+  if (missing==='edge') out.push('1.6 w')
   for(const x of [192,424,562]) {
+    if(missing==='edge' && x===562) continue
     vertical(x,360,400)
     vertical(x,levels[2],255)
   }
+  if (missing==='edge') out.push('0.8 w')
   for(const [i,y] of levels.entries()) {
     for(let t=y;t<=y+40;t+=10) out.push('38 '+t+' m 562 '+t+' l S')
     glyph(46,y+10,'G')
     glyph(84,y+30,'4')
     glyph(84,y+10,'4')
-    glyph(125,y+10,'W')
+    if((kind==='continuation'||kind==='shortMark') && i===2) {
+      for(const x of [125,162,220,320,478,515]) note(x,20,false,'Y')
+      continue
+    }
+    if(kind==='fermata' && i===1) {
+      glyph(211,181,'Z')
+      continue
+    }
+    const unison=['tiedPartner','freePartner','widePartner','sameStemWeight'].includes(kind)
+    const phrasing=kind==='slurredRepeat'||kind==='tightTie'
+    if(phrasing && i===0) {
+      note(125,15,true,'Y')
+      note(162,15,true,'Y')
+      const h=y+(kind==='tightTie'?9:5)
+      out.push('q 1 0 0 1 0 '+h+' cm 168 0 m 182 -14 203 -14 217 0 c 203 -12 182 -12 168 0 c f Q')
+    } else if(unison && i===0) {
+      note(125,20,false,'Y')
+      note(162,20,false,'Y')
+      if(kind!=='freePartner') {
+        out.push('q 1 0 0 1 0 '+y+' cm 175 14 m 185 4 210 4 222 14 c 210 6 185 6 175 14 c f Q')
+      }
+    } else glyph(125,y+10,'W')
     glyph(478,y+10,'W')
+    if(missing) {
+      if (missing==='edge') {
+        note(220,10,true,'Y')
+        note(320,10,true,'Y')
+      } else glyph(220,y+10,'W')
+      if(missing==='inside' && shortStaff!==i) {
+        if(kind==='staggered' && i===2) {
+          glyph(330,y+15,'Y')
+          note(342,20,false,'Y')
+          note(381,10,false,'Y')
+        } else glyph(342,y+20,'W')
+      }
+      continue
+    }
+    if(['fingers','unclaimed','fiveGroup'].includes(kind) && i===2) {
+      const digit=(x,dy,n)=>out.push('BT /T 16 Tf '+x+' '+(y+dy)+' Td ('+n+') Tj ET')
+      if(kind==='fiveGroup') {
+        for(const x of [211,231,251,271,291]) note(x,25,false)
+        beam(211,291,-6)
+        digit(252,-23,5)
+        note(324,30,true,'Y')
+      } else {
+        for(const x of [211,236,261,286]) note(x,20,false)
+        beam(211,286,-11)
+        note(312,0,false,'Y')
+        note(312,40,true,'Y')
+        if(kind==='fingers') digit(287,34,1)
+        digit(313,51,5)
+      }
+      continue
+    }
     if((kind==='rests'||kind==='raised') && i>0) {
       if(i===2) {
         note(211,15,true,'Y')
@@ -57,6 +114,51 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
       for(const x of [286,325,369]) note(x,20,true)
       continue
     }
+    if(unison && i!==0) {
+      note(211,10,true,'Y')
+      note(312,10,true,'Y')
+      continue
+    }
+    const threeLines=['held','shortHold','separate'].includes(kind)
+    if((kind==='slurAcross'||kind==='noSlur') && i>0) {
+      if(i===1) {
+        glyph(211,y+35,'W')
+        for(const x of [211,261,311]) note(x,5,false)
+        if(kind==='slurAcross') out.push('217 151 m 267 82 340 78 392 104 c 340 80 267 84 217 151 c f')
+      } else {
+        glyph(211,y,'W')
+        glyph(211,y+35,'Z')
+        for(const a of [261,311,361]) {
+          const h=a===361?45:25
+          for(const x of [a,a+25]) note(x,h,true)
+          beam(a+12,a+37,h+34)
+        }
+        note(361,20,false)
+        glyph(361,y+10,'X')
+      }
+      continue
+    }
+    if(crossing && i>0) {
+      if(i===2) {
+        glyph(211,y,'W')
+        for(const [x,h] of [[211,40],[236,30],[261,35],[286,40],[360,40],[385,kind==='switchHands'?30:25]]) {
+          glyph(x,y+h,'X')
+          vertical(x+12,y+h,190)
+        }
+        beam(223,298,69)
+      } else {
+        for(const x of [311,336]) {
+          glyph(x,y,'X')
+          vertical(x,y,186)
+        }
+        beam(311,397,-25)
+      }
+      continue
+    }
+    if(threeLines && i!==staff) {
+      for(const x of [211,259,307,361]) note(x,10,true)
+      continue
+    }
     if(between||i!==staff) {
       glyph(211,y+10,'W')
       continue
@@ -68,6 +170,90 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
     function beam(a,b,dy) {
       const v=y+dy
       out.push(a+' '+v+' m '+b+' '+v+' l '+b+' '+(v-4)+' l '+a+' '+(v-4)+' l h f')
+    }
+    if(kind==='returning'||kind==='different') {
+      for(const a of [211,259]) {
+        glyph(a,y+40,'X')
+        vertical(a,y+40,y-23)
+        note(a+23,10,false)
+        beam(a,a+23,-20)
+      }
+      note(307,kind==='returning'?40:35,true,'Y')
+      for(const x of [307,361]) {
+        note(x,10,false)
+        glyph(x,y,'X')
+      }
+      continue
+    }
+    if(kind==='twoBeams'||kind==='oneStem') {
+      for(const x of [211,259,307]) {
+        note(x,35,true)
+        note(x,10,false)
+        glyph(x,y,'X')
+      }
+      for(const x of [361,387]) {
+        for(const h of [0,10,30]) glyph(x,y+h,'X')
+        if(kind==='twoBeams') {
+          vertical(x+12,y+30,y+58)
+          vertical(x+12,y,y+48)
+        } else vertical(x+12,y,y+58)
+      }
+      beam(373,399,60)
+      beam(373,399,50)
+      continue
+    }
+    if(kind==='upperPair'||kind==='heavyPair') {
+      for(const x of [211,259,307,361]) note(x,20,false)
+      if(kind==='upperPair') out.push('0.5 w')
+      for(const x of [309,363]) {
+        glyph(x,y+35,'X',28)
+        vertical(x+8.4,y+35,y+54)
+      }
+      out.push('0.8 w')
+      continue
+    }
+    if(unison) {
+      const x=kind==='widePartner'?197:213
+      glyph(x,y+20,'Y',28)
+      if(kind!=='sameStemWeight') out.push('0.5 w')
+      vertical(x+8.4,y+20,y+40)
+      out.push('0.8 w')
+      note(223,20,false,'Y')
+      note(312,20,false)
+      note(363,15,false)
+      continue
+    }
+    if(phrasing) {
+      for(const x of [211,259,312,363]) note(x,15,true)
+      continue
+    }
+    if(threeLines) {
+      if(kind==='separate') {
+        note(211,30,false)
+        for(const x of [259,283]) note(x,30,false)
+        beam(259,283,0)
+        note(307,0,false,'Y')
+        note(307,15,true)
+        note(307,55,true)
+        note(361,20,false)
+        for(const x of [361,387]) note(x,50,true)
+        beam(373,399,84)
+      } else {
+        glyph(211,y+40,'Z')
+        note(259,35,false)
+        glyph(259,y+15,'X')
+        glyph(259,y+5,'X')
+        note(307,5,false)
+        glyph(307,y+35,'X')
+        note(307,15,true,kind==='shortHold'?'X':'Y')
+        for(const x of [361,387]) {
+          note(x,5,false)
+          note(x,35,true)
+        }
+        beam(361,387,-26)
+        beam(373,399,69)
+      }
+      continue
     }
     if(['upperCue','fullPartner','heavyPartner','offsetPartner'].includes(kind)) {
       note(211,25,false,'Y')

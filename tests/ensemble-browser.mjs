@@ -99,6 +99,33 @@ export async function checkEnsemble(page,loadPdf) {
   },Array.from(pdf('upperCue')))
   assert.equal(sounding.length,10)
   assert.ok(sounding.includes(72) && !sounding.includes(77),'full note sounds, small F stays silent')
+  const inspectExercise=bytes=>page.evaluate(async data=>{
+    const {openPdf}=await import('./pdf-reader.mjs')
+    const {convert}=await import('./engine.mjs')
+    const {inspectScore}=await import('./score.mjs')
+    const signal=new AbortController().signal
+    const input=Uint8Array.from(data)
+    const {pages,pdf}=await openPdf(input,signal,()=>{})
+    try {
+      const {score,state,cues}=inspectScore(await convert(input,signal),pages)
+      return {state,cues,events:score?.events,starts:score?.measures.map(m=>m.start)}
+    } finally {await pdf.destroy()}
+  },Array.from(bytes))
+  const inside=await inspectExercise(studyPdf({pages:2,ensemble:{missing:'inside',number:5}}))
+  assert.equal(inside.state,'ready')
+  assert.deepEqual(inside.starts,[0,4,8,12,16,20,24,28])
+  assert.equal(inside.events.filter(e=>e.start===8).length,3)
+  const tiedPartner=await inspectExercise(pdf('tiedPartner'))
+  assert.equal(tiedPartner.state,'ready')
+  const held=tiedPartner.events.find(e=>e.start===2 && e.duration===4)
+  assert.ok(held)
+  assert.ok(tiedPartner.events.some(e=>e.pitch===held.pitch && e.start===4 && e.duration===2))
+  const pair=await inspectExercise(pdf('upperPair'))
+  assert.equal(pair.cues,2)
+  assert.equal(pair.events.length,12)
+  const free=await inspectExercise(pdf('freePartner'))
+  assert.equal(free.state,'review')
+  assert.equal(free.events,undefined)
   await loadPdf(pdf('normalStems'),'ready')
   assert.doesNotMatch(await summary.textContent(),/kılavuz/)
 

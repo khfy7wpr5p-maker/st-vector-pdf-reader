@@ -374,3 +374,97 @@ for(const kind of ['orphanDigit','twoDigits']) {
   assert.deepEqual(reading.unread.map(b=>b.bar),[2])
 }
 console.log('Verified upper cues, independent voices and shared triplet figures.')
+
+// A printed system number and independent rhythmic evidence must agree.
+function numbered(missing,number,shortStaff) {
+  return readReview(studyPdf({pages:2,ensemble:{missing,number,shortStaff}}))
+}
+for(const [where,next,total] of [['inside',5,8],['edge',4,6]]) {
+  const {reading,bars,questions}=numbered(where,next)
+  assert.equal(reading.bars,total,where)
+  assert.equal(reading.notes,24)
+  assert.deepEqual(reading.unread,[])
+  assert.deepEqual(questions,[])
+  assert.equal(bars.find(b=>b.page===1).bar,String(next))
+  assert.equal(reading.musicxml.match(/<measure /g).length,2*total)
+}
+assert.equal(numbered('inside',4).reading.bars,7)
+assert.equal(numbered('inside',undefined).reading.bars,7)
+assert.equal(numbered('inside',5,0).reading.bars,7)
+assert.equal(numbered('edge',undefined).reading.bars,5)
+const staggered=readReview(studyPdf({pages:2,ensemble:{missing:'inside',number:5,kind:'staggered'}}))
+assert.equal(staggered.reading.bars,8)
+assert.deepEqual(staggered.reading.unread,[])
+assert.deepEqual(staggered.questions,[])
+assert.equal(staggered.reading.musicxml.match(/<chord\s*\/>/g).length,2)
+console.log('Verified metered ensemble boundaries with and without printed system numbers.')
+
+// Two moving lines around an independently held note. The second beat's
+// chord stays in the descending line when the upper heads share a stem.
+const held=ensembleBar('held',1)
+assert.deepEqual(groups(held),[1,1,1,1,2,2,2,2,2,2,3])
+assert.deepEqual(lengths(held),[2,2,1,1,2,2,2,2,1,1,4])
+const separate=ensembleBar('separate',1)
+assert.deepEqual(groups(separate),[1,1,1,1,1,1,2,3,3])
+assert.deepEqual(lengths(separate),[2,1,1,2,1,1,4,2,2])
+assert.deepEqual([...new Set(groups(ensembleBar('shortHold',1)))],[1,2])
+
+// An incoming tie lands on the full head, while its small neighbour has
+// its own stem and is aligned to the first beat in the accompaniment.
+const partner=ensembleBar('tiedPartner')
+assert.deepEqual(lengths(partner),[2,1,1,2])
+assert.deepEqual(groups(partner),[1,1,1,2])
+assert.match(partner[0],/<tie type="stop"/)
+assert.ok(partner.every(n=>!/<grace|<cue/.test(n)))
+for(const kind of ['freePartner','widePartner','sameStemWeight']) {
+  assert.match(ensembleBar(kind)[0],/<grace/,kind)
+}
+console.log('Verified three piano voices and a timed unison beside a tie.')
+assert.deepEqual(groups(ensembleBar('returning',1)),[1,1,1,1,1,2,2,2,2])
+assert.deepEqual(groups(ensembleBar('different',1)),[1,2,2,2,2,2,2,2,2])
+assert.deepEqual(ensembleBar('upperPair').map(n=>n.includes('<cue')),
+  [true,true,false,false,false,false])
+assert.ok(ensembleBar('heavyPair').every(n=>!n.includes('<cue')))
+console.log('Verified a returning beamed phrase and matching cue pairs.')
+const numberedPart=kind=>readReview(studyPdf({ensemble:{kind}})).reading
+const fingers=numberedPart('fingers')
+assert.deepEqual(fingers.unread,[])
+assert.match(fingers.musicxml,/<fingering[^>]*>5<\/fingering>/)
+assert.doesNotMatch(fingers.musicxml,/<time-modification>/)
+assert.deepEqual(numberedPart('unclaimed').unread.map(b=>b.bar),[2])
+assert.equal(numberedPart('fiveGroup').musicxml.match(/<time-modification>/g).length,5)
+const fermata=numberedPart('fermata')
+assert.deepEqual(fermata.unread,[])
+assert.deepEqual(fermata.notices,[])
+assert.equal(fermata.musicxml.match(/<fermata/g).length,1)
+console.log('Verified fingering numbers, a quintuplet and a fermata over an empty staff.')
+
+// The lower staff starts a recurring pattern, later on both staves.
+// No voice change is inferred from a matching rhythm alone.
+assert.deepEqual(groups(ensembleBar('otherHand',2)),[1,1,5,5,5,5,6])
+const handoff=ensembleBar('switchHands',2)
+assert.deepEqual(groups(handoff),[1,1,1,1,1,1,5])
+assert.deepEqual(lengths(handoff),[1,1,1,1,1,1,8])
+assert.deepEqual(groups(ensembleBar('switchHands',1)),[1,1])
+console.log('Verified a recurring figure across both piano staves.')
+const slurred=ensembleBar('slurredRepeat')
+assert.match(slurred[0],/<slur type="stop"/)
+assert.ok(slurred.every(n=>!n.includes('<tie ')))
+assert.match(ensembleBar('tightTie')[0],/<tie type="stop"/)
+const beams=ensembleBar('twoBeams',1)
+assert.deepEqual(groups(beams),[1,1,1,1,1,2,2,2,2,2,2,2,2,2,2])
+assert.deepEqual(lengths(beams),[2,2,2,1,1,2,2,2,2,2,2,1,1,1,1])
+assert.deepEqual(lengths(ensembleBar('oneStem',1)),[4,4,4,1,1,1,1,1,1,4,4,4,4,4,4])
+console.log('Verified rearticulation under a slur and two overlapping beamed voices.')
+const across=ensembleBar('slurAcross',2)
+assert.deepEqual(groups(across),[2,2,5,5,5,5,5,5,5,6])
+assert.match(across[1],/<slur type="stop"/)
+assert.ok(ensembleBar('slurAcross',1).some(n=>n.includes('<slur type="start"')))
+assert.ok(groups(ensembleBar('noSlur',2)).every(n=>n>=5))
+console.log('Verified the last beam changes staff only under the printed slur.')
+const crossingPage=kind=>readReview(studyPdf({pages:2,ensemble:{kind}})).reading
+const continuation=crossingPage('continuation')
+assert.deepEqual(continuation.notices,[])
+assert.equal(continuation.musicxml.match(/<slur /g).length,2)
+assert.equal(crossingPage('shortMark').notices.length,1)
+console.log('Verified slur continuation at the page break and rejected a shorter mark.')

@@ -108,3 +108,13 @@ Okuyucu vurguyu PDF’deki nota başına yerleştirir. Ses yüksekliği, uzatma 
 Eksik, çelişkili veya belirsiz konumlarda okuyucu yalnızca doğrulanmış ölçüyü vurgular. `node --test tests/position.test.mjs` eşleştirme sınırlarını, `node tests/wasm.mjs` PDF’den alınan işaretleri, `npm run test:browser` ise ekrandaki vurguların yerini ve süresini denetler.
 
 Ekran güncellemesi bir saniye kadar geciktiğinde birlikte başlayan seslerin zamanını korumak için okuyucu 1,25 saniyelik sesi önceden planlar. Vurgu ses saatini izler. Durdurma ve akor dinleme işlemleri bekleyen sesleri iptal eder. `node --test tests/playback.test.mjs` gecikmeyi, vurguyu ve iptali birlikte sınar.
+
+## VPR-04G · Çok partili PDF’lerde ölçü sınırları ve ses ayrımı
+
+Bir ölçü çizgisi görünmüyorsa sonraki satırın ölçü numarası tek başına yeterli değildir. Üst partinin yazılı süreleri ve başka bir portedeki tam ses hattı da aynı sınırı desteklemelidir. Okuyucu yalnız bir eksik sınırı, tek bir konumda doğrulayabildiğinde geri getirir. Başları sapın iki yanında duran akoru veya aynı kiriş altındaki notaları bölmez. Satır sonunda tamamlanan ölçü için de süreleri denetler. Bu işlem PDF okunurken yapılır. Karşılaştırma aracı ölçüleri kaydırmaz.
+
+- **Piyano.** Aynı anda başlayan üç ses, üst üste çizilmiş saplar ve iki porte arasında geçen sesler için sap, kiriş, bağ ve süreleri birlikte denetler. Bir sus işaretiyle görünmeyen bekleme süresini ayırır. Boş porteye denk gelen uzatma işaretini yalnız aynı partinin hizalı, ölçü boyu süren sesine taşır.
+- **Küçük notalar.** Küçük yazı tek başına sessizlik anlamına gelmez. Aynı perdede uzatma bağıyla gelen tam boy nota sürerken, ayrı sapı ve eşlikte doğrulanan başlangıcı olan küçük nota kendi süresinde çalar. Ana sesin ritmini tekrarlayan kılavuzlar ayrı bir seste sürelerini korur ve ses üretmez. Zamanı belirsiz süsleme varsa öğretmen incelemesi gerekir.
+- **Parmak numarası.** Önceki parmak işareti ve son notanın bağımsız sapı doğrulanırsa, parmak numarası olarak okunan 5 aynı zamanda sahipsiz beşleme sayılmaz. Tek başına kalan rakam incelemede kalır.
+
+`node tests/wasm.mjs` sentetik PDF’lerden üretilen MusicXML’de ölçüleri, sesleri, süreleri ve bağları denetler. `npm run test:browser` iki sayfadaki başlangıç zamanlarını, bağlı sesin devamını, küçük notanın ayrı başlangıcını ve sessiz kılavuzları sınar. Karşılaştırmada görünür izi olmayan referans notaları da sayılır. Okuyucu bu notaları tahmin etmez.

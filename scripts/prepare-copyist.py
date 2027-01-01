@@ -14,10 +14,11 @@ PATCHES = (
     ENGINE / "patches" / "ensemble-voices.patch",
     ENGINE / "patches" / "note-positions.patch",
     ENGINE / "patches" / "ensemble-timing.patch",
+    ENGINE / "patches" / "ensemble-boundaries.patch",
 )
 CHECKOUT = ENGINE / ".copyist"
 # Git tree of the pinned source with exactly our patches staged.
-PATCHED_TREE = "cbe93e8588d82b59dcfd8c861121418d0451e129"
+PATCHED_TREE = "e6dea0852f42da2a5acbdb5a2d62c639229e4c0d"
 
 
 def git(root, *args):

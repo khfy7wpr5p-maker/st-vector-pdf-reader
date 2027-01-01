@@ -27,7 +27,19 @@ export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, s
     kids.push(id+' 0 R')
     objects[id-1]=template.replace('/Contents 4','/Contents '+(id+1))
       .replace('/MediaBox [0 0 600 230]',box||'/MediaBox [0 0 600 230]')
-    const content=i===1 && omitPageTwoStart ? music.replace('133 158 Td (Am)','133 158 Td ()') : music
+    let content=i===1 && omitPageTwoStart ? music.replace('133 158 Td (Am)','133 158 Td ()') : music
+    if (i===1 && ensemble?.missing) {
+      if (ensemble.missing==='edge') content+='\n562 360 m 562 400 l S\n562 70 m 562 255 l S'
+      if (ensemble.missing==='inside') content+='\n290 360 m 290 400 l S\n290 70 m 290 255 l S'
+      if (ensemble.number) content+='\nBT /T 16 Tf 38 420 Td ('+ensemble.number+') Tj ET'
+    }
+    if (ensemble?.kind==='continuation'||ensemble?.kind==='shortMark') {
+      if(i===0) content+='\n520 54 m 532 39 542 37 561 44 c 542 39 532 41 520 54 c f'
+      else {
+        const x=ensemble.kind==='continuation'?110.1:113
+        content+='\n'+x+' 53 m 114 51 118 51 122 55 c 118 52 114 52 '+x+' 53 c f'
+      }
+    }
     objects[id]='<< /Length '+content.length+' >>\nstream\n'+content+'\nendstream'
   }
   objects[1]='<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+pages+' >>'
