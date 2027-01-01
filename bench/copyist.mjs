@@ -15,9 +15,21 @@ const review = JSON.parse(new TextDecoder().decode(output))
 const reading = review.reading ?? review
 if (!reading.musicxml) process.exit(3)
 writeFileSync(destination, reading.musicxml, {flag:'wx'})
+// Keep the engine's printed bar labels separate from the XML ordinals.
+const kinds = new Map()
+for (const question of review.questions ?? []) {
+  for (const staff of question.staves) {
+    const key = JSON.stringify([question.bar, staff])
+    const previous = kinds.get(key)
+    kinds.set(key, previous && previous !== question.kind ? 'multiple' : question.kind)
+  }
+}
 console.log(JSON.stringify({
   warnings:reading.notices.length,
   unread:reading.unread.length,
+  unread_bars:reading.unread.map(({bar,staff,place}) => ({
+    bar,staff,page:place?.page ?? null,kind:kinds.get(JSON.stringify([String(bar), staff])) ?? 'unknown'
+  })),
   unread_pages:[...new Set(reading.unread.map(b => b.place?.page).filter(Number.isInteger))],
   pages:review.pages?.length ?? null
 }))

@@ -25,6 +25,38 @@ def harmony(kind="minor", offset=0):
 
 
 class Scores(unittest.TestCase):
+    def test_cue_is_timed_but_not_interchangeable_with_a_sounding_note(self):
+        cue = note().replace("<note>", "<note><cue/>")
+        source = read_score(score(cue + note("E")), reference=True)
+        same = compare(source, source)
+        self.assertEqual(same["counts"]["cue"], [1, 1, 1])
+        self.assertEqual(same["bar_differences"], [])
+        result = compare(source, read_score(score(note() + note("E"))))
+        self.assertEqual(result["wrong_bars"], [[1, 1]])
+        self.assertEqual(result["counts"]["onset"], [2, 2, 2])
+        self.assertEqual(result["bar_differences"][0]["missing"]["1"]["cue"], 1)
+        self.assertNotIn("pitch", result["bar_differences"][0]["missing"]["1"])
+
+    def test_locate_omitted_staff_voice_rest_and_duration_without_score_text(self):
+        staff_two = note("").replace("</note>", "<staff>2</staff></note>")
+        ref = read_score(score(note() + staff_two, note("D")))
+        ref[2, 1] = ref[1, 2]
+        got = read_score(score(note(duration=1)))
+        result = compare(ref, got)
+        change, absent, part = result["bar_differences"]
+        self.assertEqual([change["part"], change["measure"]], [1, 1])
+        self.assertEqual(change["missing"]["2"], {"rest": 1})
+        self.assertEqual(change["extra"]["1"]["duration"], 1)
+        self.assertEqual(change["missing"]["1"]["duration"], 1)
+        self.assertEqual(absent["structure"], "missing-measure")
+        self.assertEqual(part["structure"], "missing-part")
+        self.assertEqual(part["missing"]["1"]["voice"], 1)
+        self.assertEqual(part["extra"], {})
+        reverse = compare(got, ref)["bar_differences"]
+        self.assertEqual(reverse[1]["structure"], "extra-measure")
+        self.assertEqual(reverse[2]["structure"], "extra-part")
+        self.assertNotIn("octave", str(result))
+
     def test_rhythm_chord_stack_and_voices(self):
         ref = score(note() + note("G", stack=True) + note("") +
                     "<backup><duration>4</duration></backup>" + note("A", 4, 2))

@@ -51,7 +51,6 @@ function readBar(measure,unreadShifts) {
       row.push({op,symbol:symbolOf(el),offset,staff:text(el,'staff'),
         placement:el.getAttribute('placement') ?? 'above'})
     } else if (op === 'note') {
-      if (el.querySelector('grace')) continue
       const octave = text(el,'octave')
       const pitch = /^[0-9]$/.test(octave) ? 12*(Number(octave)+1)+keys[text(el,'step')]+Number(text(el,'alter') ?? '0') : Number.NaN
       const spelling = text(el,'step')?.toLowerCase() +
@@ -209,6 +208,11 @@ export function inspectScore(result,pages) {
     return result
   }
   const doc = new DOMParser().parseFromString(result.xml,'application/xml')
+  if (doc.querySelector('note > grace')) {
+    clearEvidence(pages)
+    return {state:'review',notes:result.notes,bars:result.bars,
+      notices:['Süsleme notasının çalma zamanı doğrulanamadı.']}
+  }
   const rows = [...doc.querySelectorAll('score-partwise > part')].map(part =>
     [...part.querySelectorAll('measure')])
   const labels = rows[0]?.map((m,i) => {

@@ -8,7 +8,7 @@ import tempfile
 import sys
 
 from measure import ROOT, WASM
-from scores import InvalidScore, LIMIT, read_score, require
+from scores import InvalidScore, LIMIT, UnsupportedGrace, read_score, require
 
 AUDIVERIS = "5.11.0"
 
@@ -91,6 +91,8 @@ def run_engine(engine, pdf, audiveris, timeout, pages=None):
             return info, bars
         except InvalidScore as exc:
             info["status"] = str(exc)
+            if isinstance(exc, UnsupportedGrace):
+                info["grace_bars"] = exc.bars
         except (OSError, ValueError):
             info["status"] = "bad-export"
         return info, {}

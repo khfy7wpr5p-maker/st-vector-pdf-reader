@@ -15,11 +15,17 @@ KINDS = set("""major minor augmented diminished dominant major-seventh minor-sev
     major-13th minor-13th suspended-second suspended-fourth Neapolitan Italian French German
     pedal power Tristan other none""".split())
 METRICS = ("measure", "span", "tie", "voice", "line", "pitch", "onset", "duration", "note", "simultaneous",
-           "rest", "symbol", "harmony", "no_chord")
+           "rest", "cue", "symbol", "harmony", "no_chord")
 
 
 class InvalidScore(ValueError):
     pass
+
+
+class UnsupportedGrace(InvalidScore):
+    def __init__(self, bars):
+        super().__init__("unsupported-grace")
+        self.bars = bars
 
 
 def require(ok, reason):
@@ -110,7 +116,6 @@ def part_events(part):
                     events["symbol", staff, name] += 1
                     events["harmony", staff, onset, name] += 1
                 continue
-            require(item.find("grace") is None, "unsupported-grace")
             duration = number(item, "duration") / divisions
             require(duration > 0, "bad-duration")
             if tag in ("backup", "forward"):
@@ -145,7 +150,10 @@ def part_events(part):
             for tie in item.findall("tie"):
                 require(tie.get("type") in ("start", "stop"), "bad-tie")
                 events["tie", staff, onset, key, tie.get("type")] += 1
-            voices.setdefault((staff, voice), Counter())[onset, key, duration] += 1
+            cue = item.find("cue") is not None
+            if cue:
+                events["cue", staff, onset, key, duration] += 1
+            voices.setdefault((staff, voice), Counter())[onset, key, duration, cue] += 1
             notes.append((staff, onset, key, duration))
             for label, value in (("pitch", key), ("onset", onset), ("duration", duration)):
                 events[label, staff, value] += 1
@@ -176,7 +184,13 @@ def read_score(data, *, reference=False):
             for app in root.iter("software"):
                 require(not re.search(r"audiveris|proxymusic|fermata[ -]cli|copyist", app.text or "", re.I),
                         "engine-reference")
-        bars = {(p, b): events for p, part in enumerate(root.findall("part"), 1)
+        parts = root.findall("part")
+        graces = [[p, b] for p, part in enumerate(parts, 1)
+                  for b, bar in enumerate(part.findall("measure"), 1)
+                  if bar.find("note/grace") is not None]
+        if graces:
+            raise UnsupportedGrace(graces)
+        bars = {(p, b): events for p, part in enumerate(parts, 1)
                 for b, events in enumerate(part_events(part), 1)}
         require(bars, "missing-parts")
         if reference:
@@ -188,16 +202,36 @@ def read_score(data, *, reference=False):
         raise InvalidScore("bad-score") from exc
 
 
+def differences(events):
+    """Keep counts by staff and class, never pitches, lyrics or original labels."""
+    by_staff = {}
+    for event, count in events.items():
+        kind = event[0]
+        staff = "bar" if kind in ("span", "measure") else str(event[1])
+        by_staff.setdefault(staff, Counter())[kind] += count
+    return by_staff
+
+
 def compare(reference, candidate):
     """Count expected, emitted and matched occurrences in the same part and measure."""
     counts = {metric: [0, 0, 0] for metric in METRICS}
-    wrong = []
+    changes = []
+    expected_parts = {p for p, _ in reference}
+    actual_parts = {p for p, _ in candidate}
     for key in sorted(reference.keys() | candidate.keys()):
         expected = reference.get(key, Counter())
         actual = candidate.get(key, Counter())
         if expected != actual:
-            wrong.append(list(key))
+            part, measure = key
+            change = {"part": part, "measure": measure,
+                      "missing": differences(expected - actual), "extra": differences(actual - expected)}
+            if key not in candidate:
+                change["structure"] = "missing-measure" if part in actual_parts else "missing-part"
+            elif key not in reference:
+                change["structure"] = "extra-measure" if part in expected_parts else "extra-part"
+            changes.append(change)
         for column, bag in enumerate((expected, actual, expected & actual)):
             for event, n in bag.items():
                 counts[event[0]][column] += n
-    return {"counts": counts, "wrong_bars": wrong}
+    return {"counts": counts, "wrong_bars": [[d["part"], d["measure"]] for d in changes],
+            "bar_differences": changes}

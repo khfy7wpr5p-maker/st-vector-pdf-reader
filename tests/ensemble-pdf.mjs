@@ -7,7 +7,8 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
     ['rest','E4E5','42 w 65 310 m 220 150 l 120 0 l 240 -150 l 110 -65 40 -190 116 -260 c S'],
   ]
   const codes=[]
-  if (kind==='triplet') shapes[2]=['three','E883','26 w 45 125 m 230 195 275 40 125 0 c 275 0 230 -165 30 -100 c S']
+  const between=['pairedTriplet','orphanDigit','twoDigits'].includes(kind)
+  if (kind==='triplet'||between) shapes[2]=['three','E883','26 w 45 125 m 230 195 275 40 125 0 c 275 0 230 -165 30 -100 c S']
   for (const [i,[name,code,drawing]] of shapes.entries()) {
     codes.push('<'+(88+i).toString(16)+'> <'+code+'>')
     objects.push(stream('300 0 d0 '+drawing))
@@ -20,7 +21,7 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
   const out=['0.8 w']
   const glyph=(x,y,ch,size=40)=>out.push('BT /M '+size+' Tf '+x+' '+y+' Td ('+ch+') Tj ET')
   const vertical=(x,lo,hi)=>out.push(x+' '+lo+' m '+x+' '+hi+' l S')
-  const levels=[360,215,kind==='ledger'?121:70]
+  const levels=[360,215,between?95:kind==='ledger'?121:70]
   vertical(38,levels[2],400)
   for(const x of [192,424,562]) {
     vertical(x,360,400)
@@ -43,7 +44,20 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
       note(363,i===2?30:5,i===1)
       continue
     }
-    if(i!==staff) {
+    if(between && i===1) {
+      note(211,30,true,'Y')
+      for(const x of [211,286,325,369]) note(x,0,false)
+      glyph(239,177,'Z')
+      if(kind==='twoDigits') glyph(312,177,'Z')
+      continue
+    }
+    if(between && i===2 && kind!=='orphanDigit') {
+      for(const x of [211,233,255]) note(x,35,true)
+      beam(223,267,69)
+      for(const x of [286,325,369]) note(x,20,true)
+      continue
+    }
+    if(between||i!==staff) {
       glyph(211,y+10,'W')
       continue
     }
@@ -54,6 +68,18 @@ export function drawEnsemble(objects,{kind='gap',staff=0}) {
     function beam(a,b,dy) {
       const v=y+dy
       out.push(a+' '+v+' m '+b+' '+v+' l '+b+' '+(v-4)+' l '+a+' '+(v-4)+' l h f')
+    }
+    if(['upperCue','fullPartner','heavyPartner','offsetPartner'].includes(kind)) {
+      note(211,25,false,'Y')
+      note(312,10,true,'Y')
+      const x=kind==='offsetPartner'?198:213
+      const full=kind==='fullPartner'
+      glyph(x,y+40,'Y',full?40:28)
+      if(kind!=='heavyPartner' && !full) out.push('0.5 w')
+      const stem=x+(full?12:8.4)
+      vertical(stem,y+40,y+(full?74:59))
+      out.push('0.8 w')
+      continue
     }
     if(kind==='triplet') {
       for(const x of [211,233,255]) note(x,25,false)

@@ -27,7 +27,8 @@ export async function checkEnsemble(page,loadPdf) {
         inspect(shift('up'),stop),inspect(shift('down'),stop),
         inspect(shift('up')),inspect(shift('up'),shift('stop',2)),
         inspect(shift('up',1,15),stop),inspect('',stop),inspect('<transpose/>'),
-        inspect(shift('up')+shift('down'),stop)]
+        inspect(shift('up')+shift('down'),stop),
+        inspect('<note><grace slash="yes"/><pitch><step>D</step><octave>4</octave></pitch></note>')]
     } finally {await pdf.destroy()}
   },Array.from(pdf('gap')))
   assert.equal(checks[0][0],'ready')
@@ -43,6 +44,7 @@ export async function checkEnsemble(page,loadPdf) {
     assert.deepEqual(shifted[2][0],[])
   }
   for(const invalid of checks.slice(5)) assert.equal(invalid[0],'review')
+  assert.equal(checks.at(-1)[1],undefined,'a grace note cannot silently disappear from playback')
   // A backup puts the second voice under the same octave line, even
   // though it appears after the stop direction in the MusicXML document.
   const voices=await page.evaluate(async()=>{
@@ -86,6 +88,17 @@ export async function checkEnsemble(page,loadPdf) {
   await loadPdf(pdf('cue'),'ready')
   assert.match(await summary.textContent(),/2 küçük nota kılavuz/)
   assert.ok(await page.locator('#xml').isEnabled())
+  await loadPdf(pdf('upperCue'),'ready')
+  assert.match(await summary.textContent(),/1 küçük nota kılavuz/)
+  const sounding=await page.evaluate(async data=>{
+    const {convert}=await import('./engine.mjs')
+    const {inspectScore}=await import('./score.mjs')
+    const read=await convert(Uint8Array.from(data),new AbortController().signal)
+    const {score}=inspectScore(read,[{number:1,width:600,height:470,chords:[]}])
+    return score.events.map(e=>e.pitch)
+  },Array.from(pdf('upperCue')))
+  assert.equal(sounding.length,10)
+  assert.ok(sounding.includes(72) && !sounding.includes(77),'full note sounds, small F stays silent')
   await loadPdf(pdf('normalStems'),'ready')
   assert.doesNotMatch(await summary.textContent(),/kılavuz/)
 

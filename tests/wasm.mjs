@@ -348,3 +348,29 @@ for (const [kind,expected] of [
   assert.deepEqual(marks.map(m=>[m.at[0],m.length,m.up]),expected)
 }
 console.log('Verified shared and adjacent noteheads with separate stem directions.')
+
+// A reduced, thin stem lines up with a full-size note at the same time.
+// Only the full-size note belongs to the continuing line.
+const upperCue=ensembleBar('upperCue')
+assert.deepEqual(upperCue.map(n=>n.includes('<cue')),[false,false,true])
+assert.deepEqual(groups(upperCue),[1,1,2])
+assert.deepEqual(upperCue.map(n=>n.match(/<step>(.)/)[1]),['C','G','F'])
+assert.ok(upperCue.every(n=>!n.includes('<grace')))
+for (const kind of ['fullPartner','heavyPartner','offsetPartner']) {
+  const notes=ensembleBar(kind)
+  assert.ok(notes.every(n=>!n.includes('<cue')),kind)
+  assert.equal(notes.some(n=>n.includes('<grace')),kind==='offsetPartner')
+}
+// Only one triplet is printed between the two piano staves. A separate
+// digit or a missing group must keep the upper staff under review.
+const paired=readReview(studyPdf({ensemble:{kind:'pairedTriplet'}}))
+assert.deepEqual(paired.reading.unread,[])
+assert.deepEqual(paired.questions,[])
+assert.equal(paired.reading.musicxml.match(/<time-modification>/g)?.length,3)
+assert.deepEqual(groups(ensembleBar('pairedTriplet',1)),[1,2,2,2,2])
+assert.deepEqual(lengths(ensembleBar('pairedTriplet',2)),[1,1,1,3,3,3])
+for(const kind of ['orphanDigit','twoDigits']) {
+  const {reading}=readReview(studyPdf({ensemble:{kind}}))
+  assert.deepEqual(reading.unread.map(b=>b.bar),[2])
+}
+console.log('Verified upper cues, independent voices and shared triplet figures.')

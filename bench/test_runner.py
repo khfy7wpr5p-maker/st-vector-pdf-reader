@@ -49,6 +49,14 @@ class Engines(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual((info["status"], bars), ("launch-error", {}))
 
+    def test_grace_locations_survive_rejection_without_partial_credit(self):
+        grace = note().replace("<note>", "<note><grace/>").replace("<duration>2</duration>", "")
+        data = score(note(), grace + grace + note(), grace + note())
+        cli = self.stub(f"(out/'export.musicxml').write_bytes({data!r})")
+        info, bars = run_engine("audiveris", self.doc, cli, 10)
+        self.assertEqual((info["status"], bars), ("unsupported-grace", {}))
+        self.assertEqual(info["grace_bars"], [[1, 2], [1, 3]])
+
     def test_measurement_helper_rejects_raw_and_extra_arguments(self):
         import sys
         helper = [sys.executable, "-I", "-S", ROOT / "bench/measure.py"]
@@ -109,6 +117,17 @@ class Engines(unittest.TestCase):
         self.doc.write_bytes(fixture(True))
         info, bars = run_engine("copyist", self.doc, None, 20)
         self.assertEqual((info["status"], bars), ("rejected", {}))
+
+    @unittest.skipUnless(WASM.exists(), "Build the Copyist WASM target first")
+    def test_unassigned_triplet_remains_visible_when_a_rest_is_exported(self):
+        self.doc.write_bytes(subprocess.check_output(["node", "--input-type=module", "-e",
+            "import {studyPdf} from './tests/score-pdf.mjs';"
+            "process.stdout.write(studyPdf({ensemble:{kind:'orphanDigit'}}))"], cwd=ROOT))
+        info, bars = run_engine("copyist", self.doc, None, 20)
+        self.assertEqual(info["status"], "partial")
+        self.assertIn((2, 2), bars)
+        self.assertEqual(info["unread_bars"], [
+            {"bar": 2, "staff": "P.1", "page": 1, "kind": "tuplet"}])
 
     def test_bad_ocr_or_omitted_sheet_cannot_be_marked_read(self):
         for msg, expected in [("Tesseract couldn't load any languages!", "ocr-error"),

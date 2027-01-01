@@ -45,15 +45,17 @@ index b3a06b7..c7631ad 100644
      crate::ties::settle(&mut all_voices, names);
 diff --git a/crates/fm-vector/src/read/ensemble.rs b/crates/fm-vector/src/read/ensemble.rs
 new file mode 100644
-index 0000000..a060995
+index 0000000..5b9f9c8
 --- /dev/null
 +++ b/crates/fm-vector/src/read/ensemble.rs
-@@ -0,0 +1,439 @@
+@@ -0,0 +1,443 @@
 +//! Preserve independent lines in an ensemble when the engraving switches
 +//! between two voices and a single voice with natural stem directions.
 +use super::{BarVoices, Ev, Q};
 +use crate::page::{Page, Staff, VLine};
 +use crate::staff::Rest;
++
++mod timing;
 +
 +fn plain(e: &Ev) -> bool {
 +    e.grace.is_none()
@@ -473,6 +475,7 @@ index 0000000..a060995
 +        }
 +        separate_stems(lines, pg, staves[i].sp());
 +        if i == 0 && !names[i].contains('.') {
++            timing::opening_cue(lines, &raw[i], staves[i].sp());
 +            cues(lines, &mut raw[i], pg, staves[i].sp());
 +        }
 +    }
@@ -483,6 +486,7 @@ index 0000000..a060995
 +        {
 +            let (a, b) = voices.split_at_mut(i + 1);
 +            if let (Ok(top), Ok(bottom)) = (&mut a[i], &mut b[0]) {
++                timing::claim_triplets(bottom, &mut raw[i], &staves[i..=i + 1]);
 +                paired_rests(top, bottom, &raw[i], &staves[i + 1]);
 +            }
 +        }
