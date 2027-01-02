@@ -468,3 +468,25 @@ assert.deepEqual(continuation.notices,[])
 assert.equal(continuation.musicxml.match(/<slur /g).length,2)
 assert.equal(crossingPage('shortMark').notices.length,1)
 console.log('Verified slur continuation at the page break and rejected a shorter mark.')
+
+// A beam reaches the upper staff. The short curve belongs to its last
+// head, even though the upper chord is written first in the MusicXML.
+for(const kind of ['bridgeTie','bridgeDigits','bridgeLone']) {
+  const cross=ensembleBar(kind,1)
+  const held=cross.filter(n=>n.includes('<tie '))
+  assert.deepEqual(groups(held),[1,5],kind)
+  assert.match(held[0],/<tie type="stop"/)
+  assert.match(held[1],/<tie type="start"/)
+  const bassLine=ensembleBar(kind,2)
+  assert.deepEqual(lengths(bassLine),[2,2,2,1,1,2,2,4])
+  assert.ok(bassLine.every(n=>!n.includes('<time-modification>')))
+  if (kind==='bridgeDigits') {
+    const digits=Array.from(bassLine.join('').matchAll(/<fingering[^>]*>(\d)<\/fingering>/g),m=>m[1])
+    assert.deepEqual(digits,['5','3','1','1','4'])
+  }
+}
+assert.deepEqual(numberedPart('bridgePartial').unread.map(b=>b.bar),[2,2])
+for (const kind of ['bridgeFree','bridgeFar']) {
+  assert.ok(ensembleBar(kind,1).every(n=>!n.includes('<tie ')),kind)
+}
+console.log('Verified short ties at a staff crossing and fingering beside the following beam.')

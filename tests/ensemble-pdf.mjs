@@ -23,7 +23,8 @@ export function drawEnsemble(objects,{kind='gap',staff=0,missing,shortStaff}) {
   const glyph=(x,y,ch,size=40)=>out.push('BT /M '+size+' Tf '+x+' '+y+' Td ('+ch+') Tj ET')
   const vertical=(x,lo,hi)=>out.push(x+' '+lo+' m '+x+' '+hi+' l S')
   const crossing=kind==='switchHands'||kind==='otherHand'
-  const levels=[360,215,between?95:kind==='ledger'||crossing?121:70]
+  const bridge=['bridgeTie','bridgeFree','bridgeFar','bridgeDigits','bridgeLone','bridgePartial'].includes(kind)
+  const levels=[360,215,between?95:kind==='ledger'||crossing||bridge?121:70]
   vertical(38,levels[2],400)
   if (missing==='edge') out.push('1.6 w')
   for(const x of [192,424,562]) {
@@ -135,6 +136,45 @@ export function drawEnsemble(objects,{kind='gap',staff=0,missing,shortStaff}) {
         }
         note(361,20,false)
         glyph(361,y+10,'X')
+      }
+      continue
+    }
+    if(bridge && i===0) { glyph(211,y+10,'W'); continue }
+    if(bridge && i>0) {
+      if(i===1) {
+        note(211,40,false,'Y')
+        glyph(291,y+10,'X')
+        vertical(303,y+10,267)
+        note(311,25,false,'Y')
+        glyph(311,y+10,'Y')
+        if(kind!=='bridgeFree') {
+          const h=kind==='bridgeFar'?209:218
+          out.push('q 1 0 0 1 0 '+h+' cm 298 0 m 301 -5 306 -5 309 0 c 306 -3 301 -3 298 0 c f Q')
+        }
+      } else {
+        for(const [x,h] of [[211,15],[236,25],[261,35]]) {
+          glyph(x,y+h,'X')
+          vertical(x+12,y+h,267)
+        }
+        beam(223,303,146)
+        for(const x of [311,336,361]) {
+          glyph(x,y+(x===361?5:20),'X')
+          vertical(x+12,y+(x===361?5:20),180)
+        }
+        glyph(361,y+20,'X')
+        beam(323,373,59)
+        beam(323,348,52)
+        note(385,30,true)
+        if(['bridgeDigits','bridgeLone','bridgePartial'].includes(kind)) {
+          const digit=(x,h,n)=>out.push('BT /T 16 Tf '+x+' '+h+' Td ('+n+') Tj ET')
+          digit(213,181,5)
+          if(kind!=='bridgeLone') {
+            if(kind==='bridgeDigits') digit(238,180,3)
+            digit(263,181,1)
+            digit(313,189,1)
+            digit(338,190,4)
+          }
+        }
       }
       continue
     }

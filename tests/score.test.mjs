@@ -111,6 +111,25 @@ test('a held chord can become the only voice on the lower piano staff',()=>{
   assert.equal(timeline([[other(first),other(last)]]),null)
 })
 
+test('a lower beam can tie into an upper chord written first in the same measure',()=>{
+  const high={staff:'1',voice:'2'}
+  const low={staff:'2',voice:'5'}
+  const stop={...high,tieStop:true,spelling:'c4'}
+  const start={...low,staff:'1',tieStart:true,spelling:'c4'}
+  const row=[div(2),note(67,4,high),note(60,4,stop),note(64,4,{...high,chord:true}),
+    {op:'backup',duration:8},note(55,3,low),note(60,1,start),note(52,4,low)]
+  const play=bar=>timeline([[bar]])
+  const score=play(row)
+  assert.deepEqual(score?.events.filter(n=>n.pitch===60),[{pitch:60,start:1.5,duration:2.5}])
+  assert.deepEqual(score.measures[0].notes.filter(n=>n.pitch===60).map(n=>n.voice),['2','5'])
+  for (const change of [{voice:'6'},{staff:'2'},{duration:2},{pitch:61},{spelling:'bs3'},{cue:true}]) {
+    assert.equal(play(row.with(6,{...row[6],...change})),null)
+  }
+  assert.equal(play(row.with(2,{...row[2],tieStop:false})),null)
+  assert.equal(play(row.with(5,note(55,3,{...low,staff:'1'}))),null)
+  assert.equal(play(row.with(3,note(60,4,{...stop,chord:true}))),null)
+})
+
 test('invalid timing or impossible pitches do not start playback',()=>{
   for (const bar of [[note(60,2)], [div(1),note(61,0)], [div(1),note(60.5,4)],
     [div(1),note(60,1,{chord:true})],[div(2),{op:'backup',duration:1},note(67,4)]]) {

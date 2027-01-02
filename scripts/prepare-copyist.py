@@ -18,7 +18,7 @@ PATCHES = (
 )
 CHECKOUT = ENGINE / ".copyist"
 # Git tree of the pinned source with exactly our patches staged.
-PATCHED_TREE = "e6dea0852f42da2a5acbdb5a2d62c639229e4c0d"
+PATCHED_TREE = "b1c72ecc0579eb6c19105c4576ea82b4cc07aad3"
 
 
 def git(root, *args):

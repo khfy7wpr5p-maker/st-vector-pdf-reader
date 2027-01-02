@@ -1,39 +1,40 @@
 diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
-index c7631ad..b198452 100644
+index c7631ad..5249473 100644
 --- a/crates/fm-vector/src/read.rs
 +++ b/crates/fm-vector/src/read.rs
-@@ -4,2 +4,7 @@
+@@ -4,2 +4,8 @@
 
 +mod boundaries;
++mod bridge;
 +mod figures;
 +mod parts;
 +mod polyphony;
 +
  use std::collections::{BTreeMap, BTreeSet};
-@@ -717,2 +722,3 @@ fn read_pass(
+@@ -717,2 +723,3 @@ fn read_pass(
              sys,
 +            boundaries::count(&pages, &systems, si, &names),
              &names,
-@@ -2183,2 +2189,3 @@ fn read_system(
+@@ -2183,2 +2190,3 @@ fn read_system(
      sys: &System,
 +    printed_count: Option<usize>,
      names: &[String],
-@@ -2463,3 +2470,3 @@ fn read_system(
+@@ -2463,3 +2471,3 @@ fn read_system(
      };
 -    let styles = styles[opening.len()..].to_vec();
 +    let mut styles = styles[opening.len()..].to_vec();
 
-@@ -2525,3 +2532,3 @@ fn read_system(
+@@ -2525,3 +2533,3 @@ fn read_system(
      // each staff's own time, bar by bar, and the score's
 -    let times = crate::times::read(
 +    let read_times = |edges: &[f64]| crate::times::read(
          &crate::times::Seen {
-@@ -2531,3 +2538,3 @@ fn read_system(
+@@ -2531,3 +2539,3 @@ fn read_system(
              first_event,
 -            edges: &edges,
 +            edges,
              ev_x: &ev_x,
-@@ -2543,3 +2550,19 @@ fn read_system(
+@@ -2543,3 +2551,19 @@ fn read_system(
          },
 -    )?;
 +    );
@@ -54,13 +55,13 @@ index c7631ad..b198452 100644
 +        }
 +    }
      let bar_times = &times.score;
-@@ -2775,2 +2798,5 @@ fn read_system(
+@@ -2775,2 +2799,5 @@ fn read_system(
      let mut slurs_out: BTreeMap<String, u32> = BTreeMap::new();
 +    let multi = names.windows(2).any(|w| w[0].split('.').next() != w[1].split('.').next());
 +    let pairs = if multi { parts::piano_pairs(names) } else { Vec::new() };
 +    let mut unisons = BTreeSet::new();
      let mut slur_stems: BTreeMap<String, Option<bool>> = BTreeMap::new();
-@@ -2967,4 +2993,7 @@ fn read_system(
+@@ -2967,4 +2994,7 @@ fn read_system(
          }
 +        let phrase = a.zip(bnext).is_some_and(|(from, to)| {
 +            multi && to.0 == from.0 + 1 && figures::phrase(ev(from), ev(to), c, sp)
@@ -69,7 +70,7 @@ index c7631ad..b198452 100644
 -        if let Some(a) = a {
 +        if let Some(a) = a.filter(|_| !phrase) {
              // one running off the system's end is a tie only if its two ends stand at one
-@@ -3011,2 +3040,12 @@ fn read_system(
+@@ -3011,2 +3041,12 @@ fn read_system(
                  let hy = ha.y;
 +                let paired = multi && si == 0 && !names[0].contains('.')
 +                    && ev(a).up == Some(false) && ev(a).grace.is_none()
@@ -82,22 +83,22 @@ index c7631ad..b198452 100644
 +                    });
 +                let bnext = if paired { Some((a.0 + 1, 1)) } else { bnext };
                  let next = notes
-@@ -3017,2 +3056,3 @@ fn read_system(
+@@ -3017,2 +3057,3 @@ fn read_system(
                              && u != a
 +                            && !(paired && u == (a.0 + 1, 0))
                              && ev(u).heads.iter().any(|h| (h.y - hy).abs() < 0.2 * sp)
-@@ -3086,2 +3126,5 @@ fn read_system(
+@@ -3086,2 +3127,5 @@ fn read_system(
                      }
 +                    if paired {
 +                        unisons.insert(a.0 + 1);
 +                    }
                      let place = ev(a).place_of[hk];
-@@ -3107,3 +3150,3 @@ fn read_system(
+@@ -3107,3 +3151,3 @@ fn read_system(
          // (a flat curve that ends at a head and is no tie as read: was it one?)
 -        if let Some(bn) = bnext.filter(|_| c.y1 - c.y0 < 1.5 * sp) {
 +        if let Some(bn) = bnext.filter(|_| !phrase && c.y1 - c.y0 < 1.5 * sp) {
              let carried = |p: i32| {
-@@ -3155,3 +3198,9 @@ fn read_system(
+@@ -3155,3 +3199,9 @@ fn read_system(
          }
 -        if c.x1 - c.x0 < 1.2 * sp {
 +        // Quantisation of the printed staff may shorten a continuation
@@ -108,10 +109,11 @@ index c7631ad..b198452 100644
 +            && (ev(rights).x - first_event).abs() < 0.5 * sp && !c.level(sp);
 +        if c.x1 - c.x0 < 1.2 * sp && !(follows && c.x1 - c.x0 >= 1.15 * sp) {
              continue; // a mark too small to be a slur
-@@ -3385,2 +3434,10 @@ fn read_system(
+@@ -3385,2 +3435,11 @@ fn read_system(
      let placed = marks::place(&msys, &mut per_bar, &mut carry.open);
 +    for &i in &pairs {
 +        for (b, bar) in per_bar.iter_mut().enumerate() {
++            bridge::fingers(&mut bar[i..=i + 1], pg, sp, len_of(i, b));
 +            figures::fingers(&mut bar[i + 1], sp);
 +            if empties.contains_key(&(b, i)) {
 +                figures::fermata(&mut bar[i..=i + 1], &staff_glyphs[i], bar_edges[b], sp);
@@ -119,7 +121,7 @@ index c7631ad..b198452 100644
 +        }
 +    }
      let notices = left_out;
-@@ -3414,2 +3471,18 @@ fn read_system(
+@@ -3414,2 +3473,18 @@ fn read_system(
          .collect();
 +    for b in unisons {
 +        if let Ok(lines) = &mut all_voices[b][0] {
@@ -138,15 +140,18 @@ index c7631ad..b198452 100644
 +        }
 +    }
      let judged_first = crate::judge::stamps(&all_voices);
-@@ -3848,2 +3921,7 @@ fn read_system(
+@@ -3848,2 +3923,10 @@ fn read_system(
              }
 +            if pairs.contains(&i) {
 +                if let Ok(lines) = &mut all_voices[b][i] {
 +                    polyphony::returning(lines, sp);
 +                }
 +            }
++        }
++        for &i in &pairs {
++            bridge::tie(&mut all_voices[b][i..=i + 1], pg, sp);
          }
-@@ -3856,2 +3934,8 @@ fn read_system(
+@@ -3856,2 +3939,8 @@ fn read_system(
      crate::ties::settle(&mut all_voices, names);
 +    if multi {
 +        let solo = !names[0].contains('.');
@@ -340,6 +345,200 @@ index 0000000..30b5aa1
 +        let mut candidates = (0..n).filter_map(|b| self.candidate(b, false));
 +        let change = candidates.next()?;
 +        candidates.next().is_none().then_some(change)
++    }
++}
+diff --git a/crates/fm-vector/src/read/bridge.rs b/crates/fm-vector/src/read/bridge.rs
+new file mode 100644
+index 0000000..d2090f1
+--- /dev/null
++++ b/crates/fm-vector/src/read/bridge.rs
+@@ -0,0 +1,188 @@
++//! Evidence at the end of a beam drawn across a pair of piano staves.
++use super::{parts::duration, Ev, Page, Q};
++use crate::words::Word;
++
++fn at_crossing(v: &[Ev], i: usize) -> bool {
++    let n = &v[i];
++    i > 0
++        && i + 1 < v.len()
++        && n.on_staff == Some(1)
++        && n.up == Some(true)
++        && n.heads.len() == 1
++        && n.places.len() == 1
++        && n.grace.is_none()
++        && n.tuplets.is_empty()
++        && v[i - 1].on_staff.is_none()
++        && v[i + 1].on_staff.is_none()
++        && !n.beam_polys.is_disjoint(&v[i - 1].beam_polys)
++        && n.beam_polys.is_disjoint(&v[i + 1].beam_polys)
++}
++
++// A text digit centered on each of several consecutive attacks, at the
++// same height, with a thumb mark in the row. An isolated numeral, a
++// ratio or a conflicting second label is insufficient.
++fn row<'a>(run: &[Ev], words: &'a [Word], sp: f64) -> Option<Vec<(&'a Word, u8)>> {
++    let mut found = Vec::new();
++    let beam = &run.first()?.beam_polys;
++    for n in run {
++        if n.heads.len() != 1 || n.beam_polys.is_disjoint(beam) {
++            return None;
++        }
++        let mut matches = words.iter().filter(|w| {
++            (1.1..=2.0).contains(&(w.size / sp))
++                && ((w.x0 + w.x1) * 0.5 - n.x - 0.6 * sp).abs() < 0.22 * sp
++                && w.base < n.y()
++                && n.y() - w.base < 14.0 * sp
++                && w.text.as_bytes().first().is_some_and(u8::is_ascii_digit)
++        });
++        let w = matches.next()?;
++        if matches.next().is_some() || w.text.len() != 1 {
++            return None;
++        }
++        let digit = w.text.parse::<u8>().ok()?;
++        if !(1..=5).contains(&digit) || n.fingers.values().any(|&d| d != digit) {
++            return None;
++        }
++        found.push((w, digit));
++    }
++    let first = found[0].0;
++    if found.iter().any(|(w, _)| {
++        (w.base - first.base).abs() > 0.65 * sp || (w.size - first.size).abs() > 0.1 * sp
++    }) || !found.iter().any(|p| p.1 == 1)
++        || !found.iter().any(|p| p.1 != 1)
++    {
++        return None;
++    }
++    Some(found)
++}
++
++// A printed 4 next to 1 can look like a 4:6 tuplet. Accept the written
++// values only on a complete independent line, with two aligned rows of
++// fingerings on distinct beams. Never discard another tuplet or digit.
++pub(super) fn fingers(pair: &mut [Vec<Ev>], pg: &Page, sp: f64, len: Q) {
++    let [upper, lower] = pair else { return };
++    let Some(i) = lower.iter().position(|e| e.on_staff.is_some()) else {
++        return;
++    };
++    if i < 3
++        || !at_crossing(lower, i)
++        || i + 3 >= lower.len()
++        || lower
++            .iter()
++            .any(|e| !e.is_note() || e.grace.is_some() || e.tremolo.is_some())
++        || lower[i + 1..].iter().any(|e| e.on_staff.is_some())
++        || duration(lower) <= len
++        || lower.iter().map(Ev::written).sum::<Q>() != len
++    {
++        return;
++    }
++    let tail = &lower[i + 1..=i + 3];
++    let [(4, 6, id)] = tail[0].tuplets.as_slice() else {
++        return;
++    };
++    if lower.iter().enumerate().any(|(j, n)| {
++        if (i + 1..=i + 3).contains(&j) {
++            n.tuplets.as_slice() != [(4, 6, *id)] || n.beam_polys.is_disjoint(&tail[0].beam_polys)
++        } else {
++            !n.tuplets.is_empty() || !n.beam_polys.is_disjoint(&tail[0].beam_polys)
++        }
++    }) {
++        return;
++    }
++    let words = crate::words::words_of(pg);
++    let (Some(first), Some(last)) = (
++        row(&lower[i - 3..i], &words, sp),
++        row(&tail[..2], &words, sp),
++    ) else {
++        return;
++    };
++    if last.iter().map(|p| p.1).ne([1, 4]) || (last[0].0.size - first[0].0.size).abs() > 0.1 * sp {
++        return;
++    }
++    for n in upper.iter_mut().chain(lower.iter_mut()) {
++        n.loose.retain(|&(a, _, x, _)| {
++            !first
++                .iter()
++                .chain(&last)
++                .any(|(w, d)| a == u32::from(*d) && (x - (w.x0 + w.x1) * 0.5).abs() < 0.05 * sp)
++        });
++    }
++    for n in &mut lower[i + 1..=i + 3] {
++        n.dur = n.written();
++        n.tuplets.clear();
++    }
++    for (start, marks) in [(i - 3, first), (i + 1, last)] {
++        for (n, (_, d)) in lower[start..].iter_mut().zip(marks) {
++            if let [place] = n.places.as_slice() {
++                n.fingers.insert(*place, d);
++            }
++        }
++    }
++}
++
++// The voice solver moved the last head of a beam to its home voice,
++// leaving the short tie on the upper staff without a starting head.
++fn landing(top: &[Vec<Ev>], from: &Ev, after: &Ev, at: Q, pg: &Page, sp: f64) -> bool {
++    let h = from.heads[0];
++    let place = from.places[0];
++    let mut matches = top.iter().flat_map(|line| {
++        let mut time = Q::ZERO;
++        line.iter().filter(move |n| {
++            let here = time;
++            time += n.takes();
++            here == at && n.is_note() && n.places.contains(&place)
++        })
++    });
++    let Some(t) = matches.next() else {
++        return false;
++    };
++    if matches.next().is_some()
++        || t.up != Some(false)
++        || t.on_staff.is_some()
++        || t.grace.is_some()
++        || t.accs.contains_key(&place)
++        || !t.doubts.contains(&crate::doubt::TIE_NO_START)
++        || (t.x - after.x).abs() > 0.35 * sp
++        || !t
++            .heads
++            .iter()
++            .any(|k| (k.y - h.y).abs() < 0.15 * sp && (k.x0 - t.x).abs() < 0.15 * sp)
++        || t.heads.iter().any(|k| k.y > h.y + 0.15 * sp)
++    {
++        return false;
++    }
++    pg.curves
++        .iter()
++        .filter(|c| {
++            c.level(sp)
++                && !c.over()
++                && (0.7..1.5).contains(&((c.x1 - c.x0) / sp))
++                && (0.15..0.65).contains(&((c.y1 - c.y0) / sp))
++                && (c.x0 - h.x0 - 0.7 * sp).abs() < 0.25 * sp
++                && (c.x1 - t.x + 0.2 * sp).abs() < 0.25 * sp
++                && (c.ya - h.y - 0.7 * sp).abs() < 0.2 * sp
++                && (c.yb - h.y - 0.7 * sp).abs() < 0.2 * sp
++        })
++        .count()
++        == 1
++}
++
++pub(super) fn tie(pair: &mut [Result<Vec<Vec<Ev>>, String>], pg: &Page, sp: f64) {
++    let [Ok(top), Ok(lower)] = pair else { return };
++    let [line] = lower.as_mut_slice() else { return };
++    let mut time = Q::ZERO;
++    for i in 0..line.len() {
++        let n = &line[i];
++        time += n.takes();
++        if at_crossing(line, i)
++            && n.tied.is_empty()
++            && n.accs.is_empty()
++            && n.slur_open == 0
++            && !line[i + 1].places.contains(&n.places[0])
++            && landing(top, n, &line[i + 1], time, pg, sp)
++        {
++            let place = n.places[0];
++            line[i].tied.insert(place);
++        }
 +    }
 +}
 diff --git a/crates/fm-vector/src/read/figures.rs b/crates/fm-vector/src/read/figures.rs

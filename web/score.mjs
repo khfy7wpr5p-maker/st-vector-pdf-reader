@@ -108,8 +108,42 @@ function placeNote(item,start,duration,part,out,row) {
   return true
 }
 
+// The end of a lower-staff beam can be drawn on staff 1. Its tie stop
+// may precede the start in XML because the upper chord is written first.
+function crossingStop(notes) {
+  const lower=notes.filter(n=>n.item.voice==='5')
+  const moved=lower.filter(n=>n.item.staff==='1')
+  if (moved.length!==1) return
+  const from=moved[0], item=from.item
+  if (!item.tieStart || item.tieStop || item.cue || item.chord || item.pitch===null) return
+  const i=lower.indexOf(from)
+  const before=lower[i-1], after=lower[i+1]
+  if (before?.item.staff!=='2' || after?.item.staff!=='2' ||
+      before.item.pitch===null || after.item.pitch===null ||
+      Math.abs(before.start+before.duration-from.start)>EPS ||
+      Math.abs(from.start+from.duration-after.start)>EPS) return
+  const same=notes.filter(n=>n.item.staff==='1' && n.item.pitch===item.pitch &&
+    Math.abs(n.start-after.start)<=EPS)
+  if (same.length!==1) return
+  const stop=same[0].item
+  if (stop.tieStop && !stop.tieStart && !stop.cue && stop.spelling===item.spelling &&
+      (stop.voice==='1' || stop.voice==='2')) return stop
+}
+
+function soundBar(notes,part,out,row) {
+  const stop=notes.some(n=>n.item.tieStart && n.item.staff==='1' && n.item.voice==='5')
+    ? crossingStop(notes) : undefined
+  if (stop) notes.sort((a,b)=>a.start-b.start)
+  return notes.every(({item,start,duration})=>{
+    // Resolve only the sound. The printed notes keep their original voices.
+    const sound=item===stop ? {...item,voice:'5'} : item
+    return placeNote(sound,start,duration,part,out,row)
+  })
+}
+
 function timeBar(row,part,out,measure,bar) {
   const directions=[], first=bar.notes.length
+  const sounds=[]
   let cursor = 0, previous = null, length = 0, written = false
   for (const item of row) {
     if (item.op === 'divisions') {
@@ -135,7 +169,8 @@ function timeBar(row,part,out,measure,bar) {
     const lengthQ = item.duration / part.divisions
     if (item.op === 'note') {
       const at = item.chord ? previous : cursor
-      if (at == null || !placeNote(item,out.end+at,lengthQ,part,out,row)) return null
+      if (at == null) return null
+      sounds.push({item,start:out.end+at,duration:lengthQ})
       const staff = part.index + '/' + (item.staff ?? '1')
       bar.staves.add(staff)
       // Retain printed segments separately: a tie can cross a system or a page.
@@ -159,6 +194,7 @@ function timeBar(row,part,out,measure,bar) {
     }
     length = Math.max(cursor,length)
   }
+  if (!soundBar(sounds,part,out,row)) return null
   if ((directions.length || part.octave) && !applyOctaves(part,directions,bar.notes.slice(first))) return null
   if (!written) out.gaps.push(measure)
   return length
