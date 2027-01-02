@@ -1,0 +1,77 @@
+diff --git a/crates/fm-vector/src/page.rs b/crates/fm-vector/src/page.rs
+index 760b839..a322637 100644
+--- a/crates/fm-vector/src/page.rs
++++ b/crates/fm-vector/src/page.rs
+@@ -1947,4 +1947,34 @@ impl Page {
+     }
+
++    // A printed fret breaks a string into segments. The short edge
++    // pieces are absent from the long-row pass. Only rejoin them at a
++    // six-string TAB clef and require the same ends on all six strings.
++    fn split_tab(&self, top: f64, bottom: f64) -> bool {
++        let gap = (bottom - top) / 5.0;
++        let middle = (top + bottom) / 2.0;
++        let mut clefs = self.glyphs.iter().filter(|g| {
++            g.code == 0xE06D && (g.y - middle).abs() < 0.5 * gap
++        });
++        let Some(sign) = clefs.next() else { return false };
++        if clefs.next().is_some() {
++            return false;
++        }
++        let mut ends = [(f64::MAX, f64::MIN); 6];
++        for h in &self.hlines {
++            let row = (h.y - top) / gap;
++            if !(-0.1..=5.1).contains(&row) || (row - row.round()).abs() > 0.1 {
++                continue;
++            }
++            let (left, right) = &mut ends[row.round() as usize];
++            *left = left.min(h.x0);
++            *right = right.max(h.x1);
++        }
++        let (left, right) = ends[0];
++        (sign.x0 - left).abs() < 3.0 * gap
++            && ends.iter().all(|&(a, b)| {
++                a < b && (a - left).abs() < gap && (b - right).abs() < gap
++            })
++    }
++
+     /// The five-line staves among rows of long lines (each a height and its pieces' ends), and
+     /// the six-line ones (tablature), which are no staves of notes.
+@@ -1961,5 +1991,7 @@ impl Page {
+                 let lo = gaps.iter().cloned().fold(f64::MAX, f64::min);
+                 let hi = gaps.iter().cloned().fold(f64::MIN, f64::max);
+-                if lo > 0.0 && lo < 0.03 * self.width && hi - lo < even(lo) && same_ends(six, lo) {
++                if lo > 0.0 && lo < 0.03 * self.width && hi - lo < even(lo)
++                    && (same_ends(six, lo) || self.split_tab(six[0].0, six[5].0))
++                {
+                     tabs.push((six[0].0, six[5].0));
+                     i += 6;
+diff --git a/crates/fm-vector/src/staff.rs b/crates/fm-vector/src/staff.rs
+index 9161196..4a8eea3 100644
+--- a/crates/fm-vector/src/staff.rs
++++ b/crates/fm-vector/src/staff.rs
+@@ -1547,5 +1547,5 @@ fn place_tuplets(
+     for n in nums {
+         let ratio = tuplet_ratio(&n.text);
+-        let span = tuplet_span(pg, &n, l, r, sp, out);
++        let span = tuplet_span(pg, staff, &n, l, r, sp, out);
+         if let (Some(ratio), None) = (ratio, &span) {
+             // (this staff's own: not out between two staves, where it may be the other's, and
+@@ -1856,4 +1856,5 @@ fn drop_held_beside(out: &[Ev], members: &mut Vec<usize>, num_y: f64, sp: f64) {
+ fn tuplet_span(
+     pg: &Page,
++    staff: &Staff,
+     n: &Number,
+     l: f64,
+@@ -1896,4 +1897,11 @@ fn tuplet_span(
+         .hlines
+         .iter()
++        // A staff printed one measure at a time puts a horizontal stroke
++        // under nearby fingering. Ignore only a full bar on a known line.
++        .filter(|h| {
++            h.x0 > l + 0.2 * sp
++                || h.x1 < r - 0.2 * sp
++                || !staff.lines.iter().any(|y| (h.y - y).abs() < 0.08 * sp)
++        })
+         .map(|h| (h.x0, h.y, h.x1, h.y))
+         .chain(

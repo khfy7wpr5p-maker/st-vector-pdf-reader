@@ -1,0 +1,494 @@
+diff --git a/crates/fm-vector/src/page.rs b/crates/fm-vector/src/page.rs
+index c85b8b1..760b839 100644
+--- a/crates/fm-vector/src/page.rs
++++ b/crates/fm-vector/src/page.rs
+@@ -143,2 +143,5 @@ pub struct Page {
+     pub vlines: Vec<VLine>,
++    /// The two strokes before collinear ink was joined. A beamed stem may
++    /// overlap a different note's plain stem.
++    pub overlapping: Vec<(VLine, VLine)>,
+     /// Filled shapes of straight edges only (beams), as their outline's points.
+@@ -1366,2 +1369,3 @@ impl Collect {
+         let mut vlines: Vec<VLine> = Vec::new();
++        let mut overlapping = Vec::new();
+         for (x, y0, y1, w) in vset {
+@@ -1380,3 +1384,8 @@ impl Collect {
+             match joins {
+-                Some(p) => p.y1 = p.y1.max(v.y1),
++                Some(p) => {
++                    if p.y0 < v.y0 && v.y0 < p.y1 && p.y1 < v.y1 {
++                        overlapping.push((*p, v));
++                    }
++                    p.y1 = p.y1.max(v.y1);
++                }
+                 None => vlines.push(v),
+@@ -1401,2 +1410,3 @@ impl Collect {
+             vlines,
++            overlapping,
+             polys: self.polys,
+diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
+index b3a06b7..c7631ad 100644
+--- a/crates/fm-vector/src/read.rs
++++ b/crates/fm-vector/src/read.rs
+@@ -18,2 +18,4 @@ use crate::write::write_voice_across;
+
++mod ensemble;
++
+ /// A PDF read whole.
+@@ -3848,2 +3850,7 @@ fn read_system(
+     }
++    if names.windows(2).any(|w| w[0].split('.').next() != w[1].split('.').next()) {
++        for (b, voices) in all_voices.iter_mut().enumerate() {
++            ensemble::restore(voices, mine, names, pg, &mut per_bar[b]);
++        }
++    }
+     crate::ties::settle(&mut all_voices, names);
+diff --git a/crates/fm-vector/src/read/ensemble.rs b/crates/fm-vector/src/read/ensemble.rs
+new file mode 100644
+index 0000000..5b9f9c8
+--- /dev/null
++++ b/crates/fm-vector/src/read/ensemble.rs
+@@ -0,0 +1,443 @@
++//! Preserve independent lines in an ensemble when the engraving switches
++//! between two voices and a single voice with natural stem directions.
++use super::{BarVoices, Ev, Q};
++use crate::page::{Page, Staff, VLine};
++use crate::staff::Rest;
++
++mod timing;
++
++fn plain(e: &Ev) -> bool {
++    e.grace.is_none()
++        && e.tuplets.is_empty()
++        && e.on_staff.is_none()
++        && e.tremolo.is_none()
++        && e.doubts.is_empty()
++        && !e.dots_partial
++        && e.dots_shared == 0
++        && e.loose.is_empty()
++}
++
++fn ends(v: &[Ev]) -> Vec<Q> {
++    let mut at = Q::ZERO;
++    let mut ticks = vec![at];
++    for e in v {
++        at = at + e.takes();
++        ticks.push(at);
++    }
++    ticks
++}
++
++// A blank is unprinted time, never a written rest. Move only an entire
++// run bounded by the exact same two times. Do not cut a beam or a tie.
++fn continue_line(upper: &mut Vec<Ev>, lower: &mut Vec<Ev>, staff: &Staff) {
++    if !upper
++        .iter()
++        .chain(lower.iter())
++        .all(|e| plain(e) && (e.is_note() || e.rest == Rest::Blank))
++        || !upper.iter().any(|e| e.up == Some(true))
++        || !upper.iter().any(|e| e.rest == Rest::Blank)
++    {
++        return;
++    }
++    // A continuous, evenly subdivided accompaniment stays together
++    // even if its own beams break at the beat where the melody ends.
++    if let Some(first) = lower.first() {
++        if lower
++            .iter()
++            .all(|e| e.up == Some(false) && e.dur == first.dur && !e.beam_polys.is_empty())
++        {
++            return;
++        }
++    }
++    let times = ends(lower);
++    let high = ends(upper);
++    if times.last() != high.last() {
++        return;
++    }
++    let mut gaps = Vec::new();
++    for (i, e) in upper.iter().enumerate() {
++        if e.rest != Rest::Blank {
++            continue;
++        }
++        let (Ok(a), Ok(b)) = (
++            times.binary_search(&high[i]),
++            times.binary_search(&high[i + 1]),
++        ) else {
++            return;
++        };
++        if a >= b {
++            return;
++        }
++        let run = &lower[a..b];
++        let mid = (staff.top() + staff.bottom()) / 2.0;
++        if !run.iter().all(|n| {
++            n.up == Some(false) && n.tied.is_empty() && n.curve_ends.is_empty() && !n.gliss
++        }) || run[0].y() > mid + 0.1 * staff.sp()
++            || run.iter().any(|n| {
++                n.y() > mid + 0.1 * staff.sp() && n.beam_polys.is_disjoint(&run[0].beam_polys)
++            })
++            || (a > 0 && !lower[a - 1].beam_polys.is_disjoint(&run[0].beam_polys))
++            || (b < lower.len() && !lower[b].beam_polys.is_disjoint(&run[b - a - 1].beam_polys))
++        {
++            return;
++        }
++        gaps.push((i, a, b));
++    }
++    // An independent lower voice must remain, with an actual attack
++    // alongside the primary voice. Never flatten successive solo fragments.
++    if !lower.iter().enumerate().any(|(j, n)| {
++        n.is_note()
++            && !gaps.iter().any(|&(_, a, b)| a <= j && j < b)
++            && high
++                .binary_search(&times[j])
++                .is_ok_and(|k| upper.get(k).is_some_and(Ev::is_note))
++    }) {
++        return;
++    }
++    for (i, a, b) in gaps.into_iter().rev() {
++        let gap = upper[i].clone();
++        let notes = lower.splice(a..b, [gap]);
++        upper.splice(i..i + 1, notes);
++    }
++}
++
++// Chords with the same stem direction may have been put in separate
++// lines by height. Join only disjoint runs meeting at one exact instant.
++fn join_chords(lines: &mut Vec<Vec<Ev>>) {
++    let [a, b] = lines.as_slice() else {
++        return;
++    };
++    let ([lead, tail @ .., end], [start @ .., blank]) = (a.as_slice(), b.as_slice()) else {
++        return;
++    };
++    if lead.rest != Rest::Blank
++        || end.rest != Rest::Blank
++        || blank.rest != Rest::Blank
++        || tail.is_empty()
++        || start.len() < 2
++        || !tail
++            .iter()
++            .chain(start)
++            .all(|e| plain(e) && e.up == Some(true) && e.heads.len() >= 2 && e.tied.is_empty())
++        || start.iter().map(Ev::takes).sum::<Q>() != lead.dur
++        || tail.iter().map(Ev::takes).sum::<Q>() + end.dur != blank.dur
++        || start.last().unwrap().right() >= tail[0].left()
++    {
++        return;
++    }
++    *lines = vec![start.iter().chain(&a[1..]).cloned().collect()];
++}
++
++// A quarter rest beside a late entry can be mistaken for a whole bar of
++// silence. Require the same printed rest in the other staff, flanked by
++// timed notes, and the two final attacks in one column.
++fn paired_rests(top: &mut Vec<Vec<Ev>>, bottom: &mut [Vec<Ev>], raw: &[Ev], lower_staff: &Staff) {
++    let sp = lower_staff.sp();
++    let ([silent, late], [high, low]) = (top.as_slice(), bottom) else {
++        return;
++    };
++    let ([bar], [gap, last], [first, rest, tail], [bass, space, end]) = (
++        silent.as_slice(),
++        late.as_slice(),
++        high.as_slice(),
++        low.as_slice(),
++    ) else {
++        return;
++    };
++    let Rest::Printed(g) = rest.rest else {
++        return;
++    };
++    let Some(source) = raw
++        .iter()
++        .find(|e| matches!(e.rest,Rest::Printed(h) if h.code==g.code && (g.x0-h.x0).abs()<0.2*sp))
++    else {
++        return;
++    };
++    if bar.rest != Rest::Bar
++        || raw.len() != 2
++        || rest.dur != Q::ONE
++        || source.dur != rest.dur
++        || gap.rest != Rest::Blank
++        || space.rest != Rest::Blank
++        || tail.rest != Rest::Blank
++        || ![first, bass, last, end]
++            .iter()
++            .all(|n| n.is_note() && plain(n))
++        || first.dur != bass.dur
++        || first.dur + rest.dur != gap.dur
++        || space.dur != rest.dur
++        || tail.dur != last.dur
++        || last.dur != end.dur
++        || (last.x - end.x).abs() > 0.5 * sp
++        || !plain(source)
++        || !plain(rest)
++        || g.x0 <= first.x
++        || g.x0 >= last.x
++    {
++        return;
++    }
++    let fixed = vec![Ev::spacer(first.dur, first.x), source.clone(), last.clone()];
++    // A rest deliberately printed in the upper register belongs to
++    // that line even if the next attack is in the bass.
++    if g.y >= lower_staff.top() + 1.8 * sp {
++        std::mem::swap(&mut high[1], &mut low[1]);
++    }
++    *top = vec![fixed];
++}
++
++// Keep the original pitch spelling and attachments on the normal head.
++// Do not split ties or articulations whose owner cannot be determined.
++fn by_head(e: &Ev, stem: VLine, i: usize) -> Ev {
++    let mut n = e.clone();
++    n.heads = vec![e.heads[i]];
++    n.place_of = vec![e.place_of[i]];
++    n.places = n.place_of.clone();
++    n.accs.retain(|p, _| n.places.contains(p));
++    n.x = n.heads[0].x0;
++    n.stem = Some(stem);
++    n
++}
++
++fn separate_stems(lines: &mut Vec<Vec<Ev>>, pg: &Page, sp: f64) {
++    let [upper, lower] = lines.as_mut_slice() else {
++        return;
++    };
++    let [a, b, rest @ ..] = lower.as_slice() else {
++        return;
++    };
++    if rest.is_empty()
++        || a.up != Some(false)
++        || b.up != a.up
++        || a.heads.len() != 2
++        || a.place_of.len() != 2
++        || b.heads.len() != 1
++        || a.places.len() != 2
++        || a.beam_polys.is_disjoint(&b.beam_polys)
++        || a.dur != Q::new(1, 2)
++        || b.dur != a.dur
++        || rest[0].dur != Q::ONE
++        || !lower.iter().all(|n| n.is_note() && plain(n))
++        || !a.tied.is_empty()
++        || !b.tied.is_empty()
++        || !b.curve_ends.is_empty()
++        || b.gliss
++        || b.slur_open != 0
++        || b.slur_close != 0
++        || !a.fingers.is_empty()
++        || !a.marks.is_empty()
++        || a.slur_open != 0
++        || a.slur_close != 0
++        || a.dynamic.is_some()
++        || a.gliss
++        || !a.before.is_empty()
++        || !a.after.is_empty()
++        || !a.curve_ends.is_empty()
++        || !rest[0].beam_polys.is_disjoint(&a.beam_polys)
++        || ends(upper).last() != ends(lower).last()
++    {
++        return;
++    }
++    let Some(stem) = a.stem else {
++        return;
++    };
++    let i = usize::from(a.heads[0].y > a.heads[1].y);
++    let [h, k] = [a.heads[i], a.heads[1 - i]];
++    let Some(&(s, t)) = pg.overlapping.iter().find(|(s, t)| {
++        s.x == stem.x
++            && s.y0 == stem.y0
++            && t.y1 == stem.y1
++            && s.w == stem.w
++            && (s.y0 - h.y).abs() < 0.3 * sp
++            && (t.y0 - k.y).abs() < 0.3 * sp
++            && s.y1 - s.y0 > 2.0 * sp
++            && t.y1 - s.y1 > 0.7 * sp
++            && t.y1 - t.y0 > 1.5 * sp
++    }) else {
++        return;
++    };
++    let mut quarter = by_head(a, s, i);
++    quarter.dur = Q::ONE;
++    quarter.beam_polys.clear();
++    let short = vec![
++        by_head(a, t, 1 - i),
++        b.clone(),
++        Ev::spacer(rest.iter().map(Ev::takes).sum(), rest[0].x),
++    ];
++    lower.splice(..2, [quarter]);
++    lines.push(short);
++}
++
++// Two coincident half-note heads may have independent down-stems. Only
++// separate a repeated reduced-size line when each head owns a stroke.
++fn split_small(line: &[Ev], pg: &Page, sp: f64) -> Option<Vec<Vec<Ev>>> {
++    if line.len() < 2 {
++        return None;
++    }
++    let mut main = Vec::new();
++    let mut small = Vec::new();
++    for e in line {
++        if e.doubts != [crate::doubt::INK_STEM_LEFT]
++            || e.dur != Q::int(2)
++            || e.up != Some(false)
++            || e.heads.len() != 2
++            || e.places.len() != 2
++            || e.place_of.len() != 2
++            || !e.tied.is_empty()
++            || !e.curve_ends.is_empty()
++            || !e.fingers.is_empty()
++            || e.gliss
++            || e.tremolo.is_some()
++            || e.slur_open != 0
++            || e.slur_close != 0
++            || e.on_staff.is_some()
++            || !e.tuplets.is_empty()
++            || e.grace.is_some()
++            || e.dots_shared != 0
++            || e.dots_partial
++            || !e.loose.is_empty()
++            || !e.beam_polys.is_empty()
++        {
++            return None;
++        }
++        let i = usize::from(e.heads[0].y > e.heads[1].y);
++        let [h, k] = [e.heads[i], e.heads[1 - i]];
++        let stem = e.stem?;
++        if !reduced(h, k, sp) || (stem.y0 - h.y).abs() > 0.3 * sp || (h.x0 - k.x0).abs() > 0.15 * sp
++        {
++            return None;
++        }
++        let mut candidates = pg.vlines.iter().filter(|s| {
++            (s.x - k.x0).abs() < 0.2 * sp
++                && (s.y0 - k.y).abs() < 0.3 * sp
++                && s.w < stem.w
++                && (1.6..=2.9).contains(&((s.y1 - s.y0) / sp))
++        });
++        let own = *candidates.next()?;
++        if candidates.next().is_some() {
++            return None;
++        }
++        let mut normal = by_head(e, stem, i);
++        normal.doubts.clear();
++        let mut cue = by_head(e, own, 1 - i);
++        cue.doubts.clear();
++        cue.marks.clear();
++        cue.dynamic = None;
++        cue.before.clear();
++        cue.after.clear();
++        main.push(normal);
++        small.push(cue);
++    }
++    Some(vec![main, small])
++}
++
++fn reduced(h: crate::page::Glyph, k: crate::page::Glyph, sp: f64) -> bool {
++    (3.4..=4.6).contains(&(h.size / sp))
++        && (0.6..=0.78).contains(&(k.size / h.size))
++        && k.y > h.y
++        && (k.x0 - h.x0).abs() < 0.4 * sp
++}
++
++// An unsung, consistently smaller secondary line doubles the rhythm of
++// the primary line. Keep its printed time and location as a silent cue.
++fn cues(lines: &mut Vec<Vec<Ev>>, raw: &mut [Ev], pg: &Page, sp: f64) {
++    if let [line] = lines.as_slice() {
++        if let Some(split) = split_small(line, pg, sp) {
++            if raw.len() != line.len()
++                || !raw
++                    .iter()
++                    .zip(line)
++                    .all(|(a, b)| a.heads == b.heads && a.doubts == b.doubts)
++            {
++                return;
++            }
++            for n in raw.iter_mut() {
++                n.doubts.clear();
++            }
++            *lines = split;
++        }
++    }
++    let [main, second] = lines.as_mut_slice() else {
++        return;
++    };
++    let ticks = ends(main);
++    let starts = ends(second);
++    if ticks.last() != starts.last() || second.iter().filter(|e| e.is_note()).count() < 2 {
++        return;
++    }
++    for (j, n) in second.iter().enumerate() {
++        if n.rest == Rest::Blank {
++            continue;
++        }
++        let Ok(i) = ticks.binary_search(&starts[j]) else {
++            return;
++        };
++        let Some(m) = main.get(i) else {
++            return;
++        };
++        let (Some(stem), Some(main_stem)) = (n.stem, m.stem) else {
++            return;
++        };
++        if stem.w <= 0.0
++            || stem.w >= main_stem.w * 0.9
++            || stem.y1 - stem.y0 > 2.9 * sp
++            || n.heads.len() != 1
++            || m.heads.len() != 1
++            || n.dur != m.dur
++            || !plain(n)
++            || !plain(m)
++            || n.sung_small
++            || n.gliss
++            || n.slur_open != 0
++            || n.slur_close != 0
++            || !n.marks.is_empty()
++            || !n.fingers.is_empty()
++            || !n.tied.is_empty()
++            || !n.curve_ends.is_empty()
++            || n.up == Some(true)
++            || !reduced(m.heads[0], n.heads[0], sp)
++        {
++            return;
++        }
++    }
++    for n in second.iter_mut().filter(|n| n.is_note()) {
++        n.marks.push("-cue:silent");
++    }
++}
++
++pub(super) fn restore(
++    voices: &mut BarVoices,
++    staves: &[Staff],
++    names: &[String],
++    pg: &Page,
++    raw: &mut [Vec<Ev>],
++) {
++    if voices.len() != staves.len() || voices.len() != names.len() || voices.len() != raw.len() {
++        return;
++    }
++    for (i, v) in voices.iter_mut().enumerate() {
++        let Ok(lines) = v else {
++            continue;
++        };
++        join_chords(lines);
++        if let [upper, lower] = lines.as_mut_slice() {
++            continue_line(upper, lower, &staves[i]);
++        }
++        separate_stems(lines, pg, staves[i].sp());
++        if i == 0 && !names[i].contains('.') {
++            timing::opening_cue(lines, &raw[i], staves[i].sp());
++            cues(lines, &mut raw[i], pg, staves[i].sp());
++        }
++    }
++    for (i, pair) in names.windows(2).enumerate() {
++        if pair[0]
++            .strip_suffix(".1")
++            .is_some_and(|n| Some(n) == pair[1].strip_suffix(".2"))
++        {
++            let (a, b) = voices.split_at_mut(i + 1);
++            if let (Ok(top), Ok(bottom)) = (&mut a[i], &mut b[0]) {
++                timing::claim_triplets(bottom, &mut raw[i], &staves[i..=i + 1]);
++                paired_rests(top, bottom, &raw[i], &staves[i + 1]);
++            }
++        }
++    }
++}

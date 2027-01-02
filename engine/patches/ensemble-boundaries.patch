@@ -1,0 +1,1299 @@
+diff --git a/crates/fm-vector/src/read.rs b/crates/fm-vector/src/read.rs
+index c7631ad..5249473 100644
+--- a/crates/fm-vector/src/read.rs
++++ b/crates/fm-vector/src/read.rs
+@@ -4,2 +4,8 @@
+
++mod boundaries;
++mod bridge;
++mod figures;
++mod parts;
++mod polyphony;
++
+ use std::collections::{BTreeMap, BTreeSet};
+@@ -717,2 +723,3 @@ fn read_pass(
+             sys,
++            boundaries::count(&pages, &systems, si, &names),
+             &names,
+@@ -2183,2 +2190,3 @@ fn read_system(
+     sys: &System,
++    printed_count: Option<usize>,
+     names: &[String],
+@@ -2463,3 +2471,3 @@ fn read_system(
+     };
+-    let styles = styles[opening.len()..].to_vec();
++    let mut styles = styles[opening.len()..].to_vec();
+
+@@ -2525,3 +2533,3 @@ fn read_system(
+     // each staff's own time, bar by bar, and the score's
+-    let times = crate::times::read(
++    let read_times = |edges: &[f64]| crate::times::read(
+         &crate::times::Seen {
+@@ -2531,3 +2539,3 @@ fn read_system(
+             first_event,
+-            edges: &edges,
++            edges,
+             ev_x: &ev_x,
+@@ -2543,3 +2551,19 @@ fn read_system(
+         },
+-    )?;
++    );
++    let mut times = read_times(&edges)?;
++    if !continues && printed_count.is_some() {
++        let evidence = boundaries::Evidence {
++            pg, staves: mine, glyphs: &staff_glyphs, clefs: &clefs, times: &times, edges: &edges,
++        };
++        match evidence.resolve(printed_count, carry.runs.open) {
++            Some(boundaries::Change::Close) => carry.runs.open = false,
++            Some(boundaries::Change::Divide(b, x)) => {
++                edges.insert(b + 1, x);
++                groups.insert(b, vec![x]);
++                styles.insert(b, (None, None));
++                times = read_times(&edges)?;
++            }
++            None => {}
++        }
++    }
+     let bar_times = &times.score;
+@@ -2775,2 +2799,5 @@ fn read_system(
+     let mut slurs_out: BTreeMap<String, u32> = BTreeMap::new();
++    let multi = names.windows(2).any(|w| w[0].split('.').next() != w[1].split('.').next());
++    let pairs = if multi { parts::piano_pairs(names) } else { Vec::new() };
++    let mut unisons = BTreeSet::new();
+     let mut slur_stems: BTreeMap<String, Option<bool>> = BTreeMap::new();
+@@ -2967,4 +2994,7 @@ fn read_system(
+         }
++        let phrase = a.zip(bnext).is_some_and(|(from, to)| {
++            multi && to.0 == from.0 + 1 && figures::phrase(ev(from), ev(to), c, sp)
++        });
+         // a tie: to the next note on that staff, at the same place
+-        if let Some(a) = a {
++        if let Some(a) = a.filter(|_| !phrase) {
+             // one running off the system's end is a tie only if its two ends stand at one
+@@ -3011,2 +3041,12 @@ fn read_system(
+                 let hy = ha.y;
++                let paired = multi && si == 0 && !names[0].contains('.')
++                    && ev(a).up == Some(false) && ev(a).grace.is_none()
++                    && ev(a).heads.len() == 1 && ha.size >= 3.4 * sp
++                    && bnext.is_some_and(|(b, k)| {
++                        b == a.0 + 1 && k <= 1 && c.level(sp) && c.y1 - c.y0 < 1.5 * sp
++                            && curve_ends_by((c.x0, c.y0, c.y1), ha, sp)
++                            && figures::unison(&per_bar[b], sp, len_of(si, b))
++                            && ends_at(c.x1, &per_bar[b][si][1].heads[0], sp)
++                    });
++                let bnext = if paired { Some((a.0 + 1, 1)) } else { bnext };
+                 let next = notes
+@@ -3017,2 +3057,3 @@ fn read_system(
+                             && u != a
++                            && !(paired && u == (a.0 + 1, 0))
+                             && ev(u).heads.iter().any(|h| (h.y - hy).abs() < 0.2 * sp)
+@@ -3086,2 +3127,5 @@ fn read_system(
+                     }
++                    if paired {
++                        unisons.insert(a.0 + 1);
++                    }
+                     let place = ev(a).place_of[hk];
+@@ -3107,3 +3151,3 @@ fn read_system(
+         // (a flat curve that ends at a head and is no tie as read: was it one?)
+-        if let Some(bn) = bnext.filter(|_| c.y1 - c.y0 < 1.5 * sp) {
++        if let Some(bn) = bnext.filter(|_| !phrase && c.y1 - c.y0 < 1.5 * sp) {
+             let carried = |p: i32| {
+@@ -3155,3 +3199,9 @@ fn read_system(
+         }
+-        if c.x1 - c.x0 < 1.2 * sp {
++        // Quantisation of the printed staff may shorten a continuation
++        // slightly. Require the open slur and its matching first stem.
++        let follows = multi && incoming && rights.0 == 0 && slurs_in.get(&name) == Some(&1)
++            && from_stem.is_some() && from_stem == ev(rights).up && from_stem == Some(over)
++            && outside(rights, c.yb) < 0.55 * sp && beside(rights, c.x1) < 0.55 * sp
++            && (ev(rights).x - first_event).abs() < 0.5 * sp && !c.level(sp);
++        if c.x1 - c.x0 < 1.2 * sp && !(follows && c.x1 - c.x0 >= 1.15 * sp) {
+             continue; // a mark too small to be a slur
+@@ -3385,2 +3435,11 @@ fn read_system(
+     let placed = marks::place(&msys, &mut per_bar, &mut carry.open);
++    for &i in &pairs {
++        for (b, bar) in per_bar.iter_mut().enumerate() {
++            bridge::fingers(&mut bar[i..=i + 1], pg, sp, len_of(i, b));
++            figures::fingers(&mut bar[i + 1], sp);
++            if empties.contains_key(&(b, i)) {
++                figures::fermata(&mut bar[i..=i + 1], &staff_glyphs[i], bar_edges[b], sp);
++            }
++        }
++    }
+     let notices = left_out;
+@@ -3414,2 +3473,18 @@ fn read_system(
+         .collect();
++    for b in unisons {
++        if let Ok(lines) = &mut all_voices[b][0] {
++            figures::tied_line(lines, &per_bar[b][0], len_of(0, b));
++        }
++    }
++    for &i in &pairs {
++        for (b, v) in all_voices.iter_mut().enumerate() {
++            let notes = &per_bar[b][i];
++            let len = len_of(i, b);
++            if let Some(lines) = polyphony::three(notes, sp, len)
++                .or_else(|| polyphony::beams(notes, pg, sp, len))
++            {
++                v[i] = Ok(lines);
++            }
++        }
++    }
+     let judged_first = crate::judge::stamps(&all_voices);
+@@ -3848,2 +3923,10 @@ fn read_system(
+             }
++            if pairs.contains(&i) {
++                if let Ok(lines) = &mut all_voices[b][i] {
++                    polyphony::returning(lines, sp);
++                }
++            }
++        }
++        for &i in &pairs {
++            bridge::tie(&mut all_voices[b][i..=i + 1], pg, sp);
+         }
+@@ -3856,2 +3939,8 @@ fn read_system(
+     crate::ties::settle(&mut all_voices, names);
++    if multi {
++        let solo = !names[0].contains('.');
++        for (b, voices) in all_voices.iter_mut().enumerate() {
++            parts::finish(voices, &per_bar[b], solo, &pairs, pg, sp);
++        }
++    }
+     for voices in all_voices.iter_mut().flatten().flatten() {
+diff --git a/crates/fm-vector/src/read/boundaries.rs b/crates/fm-vector/src/read/boundaries.rs
+new file mode 100644
+index 0000000..30b5aa1
+--- /dev/null
++++ b/crates/fm-vector/src/read/boundaries.rs
+@@ -0,0 +1,181 @@
++//! Count only independently timed bars supported by the next system's printed number.
++use super::{bar_len, read_staff_bar, voices_of, Ev, Glyph, Page, Staff, System, Q};
++use crate::staff::Rest;
++use crate::times::Times;
++
++fn label(page: &Page, staff: &Staff) -> Option<usize> {
++    let sp = staff.sp();
++    let mut labels = crate::words::words_of(page).into_iter().filter_map(|w| {
++        if (w.x0 - staff.left).abs() > 0.45 * sp
++            || !(1.0..=3.0).contains(&((staff.top() - w.base) / sp))
++            || !(0.9..=2.4).contains(&(w.size / sp))
++            || !w.text.bytes().all(|b| b.is_ascii_digit())
++        {
++            return None;
++        }
++        w.text.parse::<usize>().ok()
++    });
++    let n = labels.next()?;
++    (n > 0 && labels.next().is_none()).then_some(n)
++}
++
++pub(super) fn count(
++    pages: &[Page],
++    systems: &[System],
++    i: usize,
++    names: &[String],
++) -> Option<usize> {
++    let here = &systems[i];
++    let next = systems.get(i + 1)?;
++    if here.staves.len() != next.staves.len()
++        || names[0].contains('.')
++        || !names
++            .iter()
++            .any(|name| name.split('.').next() != Some(names[0].as_str()))
++    {
++        return None;
++    }
++    let end = label(&pages[next.page], &next.staves[0])?;
++    let start = if i == 0 {
++        1
++    } else {
++        label(&pages[here.page], &here.staves[0])?
++    };
++    end.checked_sub(start)
++}
++
++pub(super) enum Change {
++    Close,
++    Divide(usize, f64),
++}
++
++pub(super) struct Evidence<'a> {
++    pub pg: &'a Page,
++    pub staves: &'a [Staff],
++    pub glyphs: &'a [Vec<Glyph>],
++    pub clefs: &'a [&'static str],
++    pub times: &'a Times,
++    pub edges: &'a [f64],
++}
++
++impl Evidence<'_> {
++    fn read(&self, staff: usize, left: f64, right: f64) -> Option<Vec<Ev>> {
++        let s = &self.staves[staff];
++        read_staff_bar(
++            self.pg,
++            &self.glyphs[staff],
++            s,
++            left,
++            right,
++            s.sp(),
++            &[(f64::MIN, self.clefs[staff])],
++        )
++        .ok()
++    }
++
++    // The companion staff has at least one complete, independently read
++    // voice. A filler added by the voice solver is not rhythmic evidence.
++    fn supports(&self, i: usize, l: f64, r: f64, len: Q) -> bool {
++        let Some(notes) = self.read(i, l, r) else {
++            return false;
++        };
++        let Ok(lines) = voices_of(notes, self.staves[i].sp(), len, Some(r), false) else {
++            return false;
++        };
++        lines.iter().any(|v| {
++            v.iter().any(Ev::is_note)
++                && v.iter().all(|e| e.grace.is_none() && e.rest != Rest::Blank)
++                && v.iter().map(Ev::takes).sum::<Q>() == len
++        })
++    }
++
++    fn candidate(&self, b: usize, open: bool) -> Option<Change> {
++        let l = self.edges[b];
++        let r = self.edges[b + 1];
++        let meter = self.times.score[b];
++        if self.times.at.iter().any(|row| row[b] != meter) {
++            return None;
++        }
++        let len = bar_len(meter);
++        let notes = self.read(0, l, r)?;
++        let sp = self.staves[0].sp();
++        if notes.is_empty()
++            || !notes.iter().any(Ev::is_note)
++            || notes.iter().any(|e| {
++                e.grace.is_some()
++                    || !e.tuplets.is_empty()
++                    || !e.doubts.is_empty()
++                    || e.heads.len() > 1
++                    || e.rest == Rest::Blank
++            })
++            || notes.windows(2).any(|p| p[1].x - p[0].x < sp)
++        {
++            return None;
++        }
++        let duration = notes.iter().map(Ev::takes).sum::<Q>();
++        if open {
++            return (duration == len
++                && (1..self.staves.len()).any(|i| self.supports(i, l, r, len)))
++            .then_some(Change::Close);
++        }
++        if duration != len + len {
++            return None;
++        }
++        let mut elapsed = Q::ZERO;
++        let k = notes.iter().position(|e| {
++            elapsed = elapsed + e.takes();
++            elapsed == len
++        })?;
++        let x = notes.get(k + 1)?.x;
++        // A chord of seconds can straddle the stem. Locate its leftmost
++        // head before choosing an edge, or we could lose the displaced note.
++        let bars = (0..self.staves.len())
++            .map(|i| self.read(i, l, r))
++            .collect::<Option<Vec<_>>>()?;
++        let aligned = |e: &Ev| e.heads.iter().any(|h| (h.x0 - x).abs() < 0.4 * sp);
++        let first = bars
++            .iter()
++            .flatten()
++            .filter(|e| aligned(e))
++            .map(Ev::left)
++            .fold(x, f64::min);
++        let cut = first - 0.6 * sp;
++        if first < x - 1.5 * sp
++            || cut <= notes[k].x
++            || bars.iter().any(|events| {
++                let beams: std::collections::BTreeSet<_> = events
++                    .iter()
++                    .filter(|e| e.x < cut)
++                    .flat_map(|e| e.beam_polys.iter().copied())
++                    .collect();
++                events.iter().any(|e| {
++                    (e.x >= cut && !beams.is_disjoint(&e.beam_polys))
++                        || (e.left() < cut && e.right() > cut)
++                })
++            })
++        {
++            return None;
++        }
++        if !(1..self.staves.len()).any(|i| {
++            bars[i].iter().any(aligned)
++                && self.supports(i, l, cut, len)
++                && self.supports(i, cut, r, len)
++        }) {
++            return None;
++        }
++        Some(Change::Divide(b, cut))
++    }
++
++    pub(super) fn resolve(&self, count: Option<usize>, open: bool) -> Option<Change> {
++        let n = self.edges.len().checked_sub(1)?;
++        if open && count == Some(n) && n > 1 {
++            return self.candidate(n - 1, true);
++        }
++        if open || count != Some(n + 1) {
++            return None;
++        }
++        let mut candidates = (0..n).filter_map(|b| self.candidate(b, false));
++        let change = candidates.next()?;
++        candidates.next().is_none().then_some(change)
++    }
++}
+diff --git a/crates/fm-vector/src/read/bridge.rs b/crates/fm-vector/src/read/bridge.rs
+new file mode 100644
+index 0000000..d2090f1
+--- /dev/null
++++ b/crates/fm-vector/src/read/bridge.rs
+@@ -0,0 +1,188 @@
++//! Evidence at the end of a beam drawn across a pair of piano staves.
++use super::{parts::duration, Ev, Page, Q};
++use crate::words::Word;
++
++fn at_crossing(v: &[Ev], i: usize) -> bool {
++    let n = &v[i];
++    i > 0
++        && i + 1 < v.len()
++        && n.on_staff == Some(1)
++        && n.up == Some(true)
++        && n.heads.len() == 1
++        && n.places.len() == 1
++        && n.grace.is_none()
++        && n.tuplets.is_empty()
++        && v[i - 1].on_staff.is_none()
++        && v[i + 1].on_staff.is_none()
++        && !n.beam_polys.is_disjoint(&v[i - 1].beam_polys)
++        && n.beam_polys.is_disjoint(&v[i + 1].beam_polys)
++}
++
++// A text digit centered on each of several consecutive attacks, at the
++// same height, with a thumb mark in the row. An isolated numeral, a
++// ratio or a conflicting second label is insufficient.
++fn row<'a>(run: &[Ev], words: &'a [Word], sp: f64) -> Option<Vec<(&'a Word, u8)>> {
++    let mut found = Vec::new();
++    let beam = &run.first()?.beam_polys;
++    for n in run {
++        if n.heads.len() != 1 || n.beam_polys.is_disjoint(beam) {
++            return None;
++        }
++        let mut matches = words.iter().filter(|w| {
++            (1.1..=2.0).contains(&(w.size / sp))
++                && ((w.x0 + w.x1) * 0.5 - n.x - 0.6 * sp).abs() < 0.22 * sp
++                && w.base < n.y()
++                && n.y() - w.base < 14.0 * sp
++                && w.text.as_bytes().first().is_some_and(u8::is_ascii_digit)
++        });
++        let w = matches.next()?;
++        if matches.next().is_some() || w.text.len() != 1 {
++            return None;
++        }
++        let digit = w.text.parse::<u8>().ok()?;
++        if !(1..=5).contains(&digit) || n.fingers.values().any(|&d| d != digit) {
++            return None;
++        }
++        found.push((w, digit));
++    }
++    let first = found[0].0;
++    if found.iter().any(|(w, _)| {
++        (w.base - first.base).abs() > 0.65 * sp || (w.size - first.size).abs() > 0.1 * sp
++    }) || !found.iter().any(|p| p.1 == 1)
++        || !found.iter().any(|p| p.1 != 1)
++    {
++        return None;
++    }
++    Some(found)
++}
++
++// A printed 4 next to 1 can look like a 4:6 tuplet. Accept the written
++// values only on a complete independent line, with two aligned rows of
++// fingerings on distinct beams. Never discard another tuplet or digit.
++pub(super) fn fingers(pair: &mut [Vec<Ev>], pg: &Page, sp: f64, len: Q) {
++    let [upper, lower] = pair else { return };
++    let Some(i) = lower.iter().position(|e| e.on_staff.is_some()) else {
++        return;
++    };
++    if i < 3
++        || !at_crossing(lower, i)
++        || i + 3 >= lower.len()
++        || lower
++            .iter()
++            .any(|e| !e.is_note() || e.grace.is_some() || e.tremolo.is_some())
++        || lower[i + 1..].iter().any(|e| e.on_staff.is_some())
++        || duration(lower) <= len
++        || lower.iter().map(Ev::written).sum::<Q>() != len
++    {
++        return;
++    }
++    let tail = &lower[i + 1..=i + 3];
++    let [(4, 6, id)] = tail[0].tuplets.as_slice() else {
++        return;
++    };
++    if lower.iter().enumerate().any(|(j, n)| {
++        if (i + 1..=i + 3).contains(&j) {
++            n.tuplets.as_slice() != [(4, 6, *id)] || n.beam_polys.is_disjoint(&tail[0].beam_polys)
++        } else {
++            !n.tuplets.is_empty() || !n.beam_polys.is_disjoint(&tail[0].beam_polys)
++        }
++    }) {
++        return;
++    }
++    let words = crate::words::words_of(pg);
++    let (Some(first), Some(last)) = (
++        row(&lower[i - 3..i], &words, sp),
++        row(&tail[..2], &words, sp),
++    ) else {
++        return;
++    };
++    if last.iter().map(|p| p.1).ne([1, 4]) || (last[0].0.size - first[0].0.size).abs() > 0.1 * sp {
++        return;
++    }
++    for n in upper.iter_mut().chain(lower.iter_mut()) {
++        n.loose.retain(|&(a, _, x, _)| {
++            !first
++                .iter()
++                .chain(&last)
++                .any(|(w, d)| a == u32::from(*d) && (x - (w.x0 + w.x1) * 0.5).abs() < 0.05 * sp)
++        });
++    }
++    for n in &mut lower[i + 1..=i + 3] {
++        n.dur = n.written();
++        n.tuplets.clear();
++    }
++    for (start, marks) in [(i - 3, first), (i + 1, last)] {
++        for (n, (_, d)) in lower[start..].iter_mut().zip(marks) {
++            if let [place] = n.places.as_slice() {
++                n.fingers.insert(*place, d);
++            }
++        }
++    }
++}
++
++// The voice solver moved the last head of a beam to its home voice,
++// leaving the short tie on the upper staff without a starting head.
++fn landing(top: &[Vec<Ev>], from: &Ev, after: &Ev, at: Q, pg: &Page, sp: f64) -> bool {
++    let h = from.heads[0];
++    let place = from.places[0];
++    let mut matches = top.iter().flat_map(|line| {
++        let mut time = Q::ZERO;
++        line.iter().filter(move |n| {
++            let here = time;
++            time += n.takes();
++            here == at && n.is_note() && n.places.contains(&place)
++        })
++    });
++    let Some(t) = matches.next() else {
++        return false;
++    };
++    if matches.next().is_some()
++        || t.up != Some(false)
++        || t.on_staff.is_some()
++        || t.grace.is_some()
++        || t.accs.contains_key(&place)
++        || !t.doubts.contains(&crate::doubt::TIE_NO_START)
++        || (t.x - after.x).abs() > 0.35 * sp
++        || !t
++            .heads
++            .iter()
++            .any(|k| (k.y - h.y).abs() < 0.15 * sp && (k.x0 - t.x).abs() < 0.15 * sp)
++        || t.heads.iter().any(|k| k.y > h.y + 0.15 * sp)
++    {
++        return false;
++    }
++    pg.curves
++        .iter()
++        .filter(|c| {
++            c.level(sp)
++                && !c.over()
++                && (0.7..1.5).contains(&((c.x1 - c.x0) / sp))
++                && (0.15..0.65).contains(&((c.y1 - c.y0) / sp))
++                && (c.x0 - h.x0 - 0.7 * sp).abs() < 0.25 * sp
++                && (c.x1 - t.x + 0.2 * sp).abs() < 0.25 * sp
++                && (c.ya - h.y - 0.7 * sp).abs() < 0.2 * sp
++                && (c.yb - h.y - 0.7 * sp).abs() < 0.2 * sp
++        })
++        .count()
++        == 1
++}
++
++pub(super) fn tie(pair: &mut [Result<Vec<Vec<Ev>>, String>], pg: &Page, sp: f64) {
++    let [Ok(top), Ok(lower)] = pair else { return };
++    let [line] = lower.as_mut_slice() else { return };
++    let mut time = Q::ZERO;
++    for i in 0..line.len() {
++        let n = &line[i];
++        time += n.takes();
++        if at_crossing(line, i)
++            && n.tied.is_empty()
++            && n.accs.is_empty()
++            && n.slur_open == 0
++            && !line[i + 1].places.contains(&n.places[0])
++            && landing(top, n, &line[i + 1], time, pg, sp)
++        {
++            let place = n.places[0];
++            line[i].tied.insert(place);
++        }
++    }
++}
+diff --git a/crates/fm-vector/src/read/figures.rs b/crates/fm-vector/src/read/figures.rs
+new file mode 100644
+index 0000000..11c76cd
+--- /dev/null
++++ b/crates/fm-vector/src/read/figures.rs
+@@ -0,0 +1,241 @@
++//! Distinguish small heads, musical marks and numbers from their neighbours.
++use super::parts::{duration, ordinary};
++use super::{Ev, Q};
++use crate::staff::Rest;
++
++// A reduced head beside a full one may take time when both are struck
++// together. Only the full one can continue the incoming, full-sized tie.
++// Require a distinct thin stem, a complete main line, and the same first
++// beat on another part. The caller checks both ends of the drawn curve.
++pub(super) fn unison(bar: &[Vec<Ev>], sp: f64, len: Q) -> bool {
++    let [small, main, tail @ ..] = bar[0].as_slice() else {
++        return false;
++    };
++    let ([h], [k], Some(s), Some(t)) = (
++        small.heads.as_slice(),
++        main.heads.as_slice(),
++        small.stem,
++        main.stem,
++    ) else {
++        return false;
++    };
++    small.grace == Some(false)
++        && !small.sung_small
++        && !small.grace_after
++        && small.up == Some(true)
++        && main.up == Some(false)
++        && small.dur == main.dur
++        && small.dur >= Q::ONE
++        && !tail.is_empty()
++        && small.tuplets.is_empty()
++        && small.beam_polys.is_empty()
++        && small.marks.is_empty()
++        && small.accs.is_empty()
++        && small.doubts.is_empty()
++        && small.places == main.places
++        && (h.y - k.y).abs() < 0.12 * sp
++        && (3.4..=4.6).contains(&(k.size / sp))
++        && (0.6..=0.78).contains(&(h.size / k.size))
++        && (0.85..=1.2).contains(&((k.x0 - h.x0) / sp))
++        && s.w > 0.0
++        && s.w < 0.85 * t.w
++        && (1.4..=2.9).contains(&((s.y1 - s.y0) / sp))
++        && (s.x - t.x).abs() < 0.35 * sp
++        && bar[0][1..]
++            .iter()
++            .all(|n| n.is_note() && n.grace.is_none() && n.up == Some(false))
++        && bar[0][1..].iter().map(Ev::takes).sum::<Q>() == len
++        && bar[1..].iter().any(|v| {
++            v.first()
++                .is_some_and(|n| n.is_note() && n.grace.is_none() && (n.x - h.x0).abs() < 0.4 * sp)
++        })
++}
++
++pub(super) fn tied_line(lines: &mut Vec<Vec<Ev>>, raw: &[Ev], len: Q) {
++    let [line] = lines.as_slice() else { return };
++    let [small, main, tail @ ..] = line.as_slice() else {
++        return;
++    };
++    if small.grace != Some(false)
++        || small.sung_small
++        || main.curve_ends.is_empty()
++        || tail.is_empty()
++        || raw.len() != line.len()
++        || small.heads != raw[0].heads
++        || main.heads != raw[1].heads
++        || small.dur >= len
++        || small.dur != main.dur
++        || !small.curve_ends.is_empty()
++        || !small.tied.is_empty()
++        || small.slur_open != 0
++        || small.slur_close != 0
++    {
++        return;
++    }
++    let mut partner = small.clone();
++    partner.grace = None;
++    let blank = Ev::spacer(len - partner.dur, tail[0].x);
++    lines[0].remove(0);
++    lines.push(vec![partner, blank]);
++}
++
++// The unsung upper line duplicates the last attacks of the main line.
++// Written duration, thin independent stems and pitch ordering must all
++// agree. An adjacent second can put the smaller head just left of its mate.
++pub(super) fn upper_cues(lines: &mut [Vec<Ev>], raw: &[Ev], sp: f64) {
++    let [upper, main] = lines else { return };
++    let [gap, notes @ ..] = upper.as_mut_slice() else {
++        return;
++    };
++    if gap.rest != Rest::Blank
++        || notes.len() < 2
++        || notes.len() >= main.len()
++        || !main
++            .iter()
++            .all(|e| ordinary(e) && e.up == Some(false) && e.heads.len() == 1)
++        || raw.iter().filter(|e| e.grace.is_some()).count() != notes.len()
++    {
++        return;
++    }
++    let (prefix, partners) = main.split_at(main.len() - notes.len());
++    if duration(prefix) != gap.dur {
++        return;
++    }
++    let mut small = raw.iter().filter(|e| e.grace.is_some());
++    for (n, m) in notes.iter().zip(partners) {
++        let (Some(src), [h], [k], Some(s), Some(t)) = (
++            small.next(),
++            n.heads.as_slice(),
++            m.heads.as_slice(),
++            n.stem,
++            m.stem,
++        ) else {
++            return;
++        };
++        if src.grace != Some(false)
++            || src.sung_small
++            || src.up != Some(true)
++            || src.heads != n.heads
++            || !ordinary(n)
++            || !n.marks.is_empty()
++            || n.slur_open != 0
++            || n.slur_close != 0
++            || n.dynamic.is_some()
++            || !n.fingers.is_empty()
++            || !n.beam_polys.is_empty()
++            || n.dur != m.dur
++            || src.dur != n.dur
++            || h.y + 0.4 * sp > k.y
++            || !(3.4..=4.6).contains(&(k.size / sp))
++            || !(0.6..=0.78).contains(&(h.size / k.size))
++            || s.w <= 0.0
++            || s.w >= 0.85 * t.w
++            || !(1.4..=2.9).contains(&((s.y1 - s.y0) / sp))
++            || ((h.x0 - k.x0).abs() > 0.4 * sp
++                && ((s.x - t.x).abs() > 0.2 * sp || k.y - h.y > 0.65 * sp))
++        {
++            return;
++        }
++    }
++    for n in notes {
++        n.up = Some(true);
++        n.marks.push("-cue:silent");
++    }
++}
++
++// A digit over a terminal note can be assigned both as fingering and
++// as a loose tuplet. Accept the fingering only beside another printed
++// finger, on the final, unbeamed attack after a complete beamed figure.
++pub(super) fn fingers(events: &mut [Ev], sp: f64) {
++    let Some(last) = events.last() else { return };
++    let [place] = last.places.as_slice() else {
++        return;
++    };
++    if last.fingers.get(place) != Some(&5)
++        || !last.beam_polys.is_empty()
++        || last.up != Some(true)
++        || !ordinary(last)
++    {
++        return;
++    }
++    let Some(prev) = events.iter().rev().find(|n| n.x < last.x - sp) else {
++        return;
++    };
++    if prev.fingers.values().copied().ne([1])
++        || prev.beam_polys.is_empty()
++        || prev.up != Some(false)
++        || !prev.tuplets.is_empty()
++        || last.x - prev.x > 3.5 * sp
++        || last.y() >= prev.y()
++    {
++        return;
++    }
++    let x = last.x;
++    let mut disputed = events.iter_mut().filter(|n| !n.loose.is_empty());
++    let Some(e) = disputed.next() else {
++        return;
++    };
++    if disputed.next().is_some() {
++        return;
++    }
++    if let [(5, 4, cx, local)] = e.loose.as_mut_slice() {
++        if (e.x - x).abs() < 0.2 * sp
++            && (*cx - x - 0.6 * sp).abs() < 0.25 * sp
++            && e.tuplets.is_empty()
++        {
++            *local = false;
++        }
++    }
++}
++
++// A fermata between two staves may fall into the empty upper staff.
++// Attach it to the aligned full-bar chord, never to invisible time.
++pub(super) fn fermata(pair: &mut [Vec<Ev>], glyphs: &[super::Glyph], edges: (f64, f64), sp: f64) {
++    let [top, bottom] = pair else { return };
++    let [blank] = top.as_mut_slice() else { return };
++    if blank.rest != Rest::Bar || blank.marks != ["-fermata"] || bottom.is_empty() {
++        return;
++    }
++    let mut found = glyphs
++        .iter()
++        .filter(|g| g.code == 0xe4c0 && g.x0 > edges.0 && g.x0 < edges.1);
++    let Some(mark) = found.next() else { return };
++    let center = (mark.x0 + mark.x1) / 2.0;
++    if found.next().is_some()
++        || !bottom.iter().all(|n| {
++            n.is_note()
++                && n.takes() == blank.dur
++                && n.y() > mark.y
++                && (n.x + 0.6 * sp - center).abs() < 0.65 * sp
++                && !n.marks.contains(&"-fermata")
++        })
++    {
++        return;
++    }
++    if let Some(upper) = bottom.iter_mut().min_by(|a, b| a.y().total_cmp(&b.y())) {
++        upper.marks.append(&mut blank.marks);
++    }
++}
++
++// A level phrase slur can connect repetitions of a pitch. The ends
++// sit clear of both heads and under their centers, outside the tie band.
++pub(super) fn phrase(from: &Ev, to: &Ev, c: &crate::page::Curve, sp: f64) -> bool {
++    if c.over()
++        || !c.level(sp)
++        || from.up != Some(true)
++        || to.up != Some(true)
++        || from.grace.is_some()
++        || to.grace.is_some()
++    {
++        return false;
++    }
++    let lowest = |e: &Ev| e.heads.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y));
++    let (Some(a), Some(b)) = (lowest(from), lowest(to)) else {
++        return false;
++    };
++    let centered = |x: f64, h: super::Glyph| (x - (h.x0 + h.x1) * 0.5).abs() < 0.22 * sp;
++    (a.y - b.y).abs() < 0.15 * sp
++        && (c.y0 - a.y.max(b.y)) > 0.8 * sp
++        && centered(c.x0, a)
++        && centered(c.x1, b)
++}
+diff --git a/crates/fm-vector/src/read/parts.rs b/crates/fm-vector/src/read/parts.rs
+new file mode 100644
+index 0000000..95966d0
+--- /dev/null
++++ b/crates/fm-vector/src/read/parts.rs
+@@ -0,0 +1,217 @@
++//! Independent, simultaneously printed lines with unambiguous timing.
++use super::{Ev, Q};
++use crate::staff::Rest;
++
++pub(super) fn ordinary(e: &Ev) -> bool {
++    e.tuplets.is_empty()
++        && e.loose.is_empty()
++        && e.on_staff.is_none()
++        && e.tremolo.is_none()
++        && e.doubts.is_empty()
++        && !e.dots_partial
++        && e.dots_shared == 0
++        && e.grace.is_none()
++        && e.tied.is_empty()
++        && e.curve_ends.is_empty()
++        && !e.gliss
++}
++
++pub(super) fn duration(v: &[Ev]) -> Q {
++    v.iter().map(Ev::takes).sum()
++}
++
++pub(super) fn piano_pairs(names: &[String]) -> Vec<usize> {
++    names
++        .windows(2)
++        .enumerate()
++        .filter_map(|(i, pair)| {
++            let name = pair[0].strip_suffix(".1")?;
++            (Some(name) == pair[1].strip_suffix(".2")).then_some(i)
++        })
++        .collect()
++}
++
++pub(super) fn finish(
++    voices: &mut super::BarVoices,
++    raw: &[Vec<Ev>],
++    solo: bool,
++    pairs: &[usize],
++    pg: &super::Page,
++    sp: f64,
++) {
++    if solo {
++        if let Ok(lines) = &mut voices[0] {
++            super::figures::upper_cues(lines, &raw[0], sp);
++        }
++    }
++    for &i in pairs {
++        let (above, below) = voices.split_at_mut(i + 1);
++        if let (Ok(top), Ok(bottom)) = (&mut above[i], &mut below[0]) {
++            handoff(top, bottom);
++            close_slur(top, bottom, pg, sp);
++        }
++    }
++}
++
++// A beamed line can begin entirely on the lower staff, then alternate
++// between staves. Join complementary gaps only when the first group
++// crossing the staves repeats the opening pitches on the lower staff.
++fn handoff(top: &mut [Vec<Ev>], bottom: &mut Vec<Vec<Ev>>) {
++    let Some(line) = top.first_mut() else { return };
++    let [gap, across @ ..] = line.as_slice() else {
++        return;
++    };
++    let [opening, bass] = bottom.as_slice() else {
++        return;
++    };
++    let [run @ .., end] = opening.as_slice() else {
++        return;
++    };
++    if gap.rest != Rest::Blank
++        || bass.is_empty()
++        || end.rest != Rest::Blank
++        || run.len() < 4
++        || across.len() < run.len()
++        || duration(run) != gap.dur
++        || duration(across) != end.dur
++        || !bass
++            .iter()
++            .all(|e| e.is_note() && e.on_staff.is_none() && e.beam_polys.is_empty())
++        || duration(bass) != gap.dur + end.dur
++        || !run.iter().all(|n| {
++            ordinary(n)
++                && n.up == Some(true)
++                && n.heads.len() == 1
++                && !n.beam_polys.is_disjoint(&run[0].beam_polys)
++        })
++        || run.last().is_none_or(|n| n.right() >= across[0].left())
++        || !across.iter().chain(run).all(|n| {
++            n.dur == run[0].dur
++                && n.is_note()
++                && n.grace.is_none()
++                && n.tuplets.is_empty()
++                && !n.beam_polys.is_empty()
++                && n.tied.is_empty()
++                && n.curve_ends.is_empty()
++                && n.doubts.is_empty()
++        })
++    {
++        return;
++    }
++    let group = &across[..run.len()];
++    let switch = group.iter().take_while(|n| n.on_staff.is_none()).count();
++    if switch < 2
++        || switch + 2 > group.len()
++        || group
++            .iter()
++            .any(|n| n.beam_polys.is_disjoint(&group[0].beam_polys))
++        || across
++            .get(run.len())
++            .is_some_and(|n| !n.beam_polys.is_disjoint(&group[0].beam_polys))
++        || !group[switch..]
++            .iter()
++            .zip(run)
++            .all(|(a, b)| a.on_staff == Some(2) && a.places == b.places && a.accs == b.accs)
++    {
++        return;
++    }
++    let mut moved = bottom.remove(0);
++    moved.pop();
++    for n in &mut moved {
++        n.on_staff = Some(2);
++    }
++    line.splice(..1, moved);
++}
++
++// A slur beginning below an upper down-stem and ending under the final
++// lower beam can be attributed to a much lower whole note. Require the
++// curve itself, a matching gap, and an independent chord at the switch.
++fn close_slur(top: &mut [Vec<Ev>], bottom: &mut Vec<Vec<Ev>>, pg: &super::Page, sp: f64) {
++    let [_, line] = top else { return };
++    let [start, .., gap] = line.as_slice() else {
++        return;
++    };
++    if bottom.len() != 3
++        || start.up != Some(false)
++        || start.slur_open != 0
++        || gap.rest != Rest::Blank
++        || !line[..line.len() - 1]
++            .iter()
++            .all(|e| ordinary(e) && e.up == Some(false))
++    {
++        return;
++    }
++    let Some(stem) = start.stem else { return };
++    let Some(bass) = bottom.iter().find(|v| {
++        v.len() == 1
++            && v[0].heads.len() == 1
++            && v[0].stem.is_none()
++            && v[0].slur_open == 1
++            && v[0].dur == duration(line)
++    }) else {
++        return;
++    };
++    let Some(chords) = bottom.iter().find(|v| {
++        v.len() == 2
++            && v[0].rest == Rest::Blank
++            && v[1].heads.len() >= 2
++            && v[1].up == Some(false)
++            && v[1].dur == gap.dur
++            && duration(v) == duration(line)
++    }) else {
++        return;
++    };
++    let Some(moving) = bottom
++        .iter()
++        .find(|v| v.len() > 2 && duration(v) == duration(line))
++    else {
++        return;
++    };
++    let [run @ .., a, b] = moving.as_slice() else {
++        return;
++    };
++    if b.slur_close != 1
++        || a.slur_close != 0
++        || a.slur_open != 0
++        || b.slur_open != 0
++        || ![a, b]
++            .iter()
++            .all(|n| ordinary(n) && n.heads.len() == 1 && n.up == Some(true))
++        || a.dur + b.dur != gap.dur
++        || a.beam_polys.is_empty()
++        || a.beam_polys != b.beam_polys
++        || run.iter().any(|e| !e.beam_polys.is_disjoint(&a.beam_polys))
++        || !chords[1]
++            .heads
++            .iter()
++            .any(|h| (h.x0 - a.x).abs() < 0.4 * sp)
++        || run.iter().map(|n| n.slur_open).sum::<u32>()
++            != run.iter().map(|n| n.slur_close).sum::<u32>()
++    {
++        return;
++    }
++    let curves = pg.curves.iter().filter(|c| {
++        !c.over()
++            && super::slur_end_beside(start, c.x0, false) < 0.24 * sp
++            && super::slur_end_beside(b, c.x1, false) < 0.24 * sp
++            && (0.0..4.0 * sp).contains(&(c.ya - stem.y1))
++            && (0.0..2.0 * sp).contains(&(c.yb - b.y()))
++            && c.ya + 4.0 * sp < bass[0].y()
++            && c.ya < c.yb
++    });
++    if curves.count() != 1 {
++        return;
++    }
++    let mut bass = bass.clone();
++    bass[0].slur_open = 0;
++    let mut accompaniment = run.to_vec();
++    accompaniment.push(chords[1].clone());
++    let mut ending = [a.clone(), b.clone()];
++    for n in &mut ending {
++        n.on_staff = Some(2);
++    }
++    line.pop();
++    line[0].slur_open = 1;
++    line.extend(ending);
++    *bottom = vec![accompaniment, bass];
++}
+diff --git a/crates/fm-vector/src/read/polyphony.rs b/crates/fm-vector/src/read/polyphony.rs
+new file mode 100644
+index 0000000..3ce74d3
+--- /dev/null
++++ b/crates/fm-vector/src/read/polyphony.rs
+@@ -0,0 +1,280 @@
++//! Split overlapping voices by printed stems and exact durations.
++use super::parts::{duration, ordinary};
++use super::{Ev, Q};
++use crate::staff::Rest;
++
++// One line reaches a column of three simultaneous events. One of those
++// events lasts to the barline. The other two continue in separate stems.
++// Reject a crossing beam, unmatched tail or any time not accounted for.
++pub(super) fn three(events: &[Ev], sp: f64, len: Q) -> Option<Vec<Vec<Ev>>> {
++    if events.len() < 6 || events.iter().any(|e| !ordinary(e) || e.rest == Rest::Blank) {
++        return None;
++    }
++    let gap = 0.22 * sp;
++    let i = events.windows(3).position(|p| p[2].x - p[0].x < gap)?;
++    let (start, rest) = events.split_at(i);
++    let (together, tail) = rest.split_at(3);
++    if start.is_empty()
++        || tail.is_empty()
++        || start.last()?.x + sp > together[0].x
++        || tail[0].x < together[2].x + sp
++        || !together
++            .iter()
++            .chain(tail)
++            .all(|e| e.is_note() && e.up.is_some())
++        || together.iter().any(|e| !e.beam_polys.is_empty())
++    {
++        return None;
++    }
++    let lead = duration(start);
++    if lead >= len {
++        return None;
++    }
++    let span = len - lead;
++    let mut by_height = [&together[0], &together[1], &together[2]];
++    by_height.sort_by(|a, b| a.y().total_cmp(&b.y()));
++    let [a, b, c] = by_height;
++    if a.up != Some(true)
++        || b.up != Some(true)
++        || c.up != Some(false)
++        || a.y() + 0.6 * sp > b.y()
++        || b.y() + 0.6 * sp > c.y()
++        || a.dur >= span
++    {
++        return None;
++    }
++    let (high, low): (Vec<_>, Vec<_>) = tail.iter().cloned().partition(|e| e.up == Some(true));
++    if (high.first()?.x - low.first()?.x).abs() > gap
++        || high.iter().any(|h| {
++            low.iter()
++                .any(|l| h.y() >= l.y() || !h.beam_polys.is_disjoint(&l.beam_polys))
++        })
++        || [start, &high, &low]
++            .iter()
++            .any(|v| v.windows(2).any(|p| p[1].x - p[0].x < sp))
++        || duration(&high) + a.dur != span
++    {
++        return None;
++    }
++    let gap_event = Ev::spacer(lead, a.x);
++    let extend = |mut line: Vec<Ev>, first: &Ev, rest: Vec<Ev>| {
++        line.push(first.clone());
++        line.extend(rest);
++        line
++    };
++    if b.dur == span
++        && a.stem.is_some()
++        && a.stem == b.stem
++        && c.dur == a.dur
++        && duration(&low) + c.dur == span
++    {
++        // The printed rest precedes a down-stem chord. The upper line
++        // carries that rest and then waits while the chord is sounded.
++        let [rest, chord] = start else { return None };
++        if !matches!(rest.rest, Rest::Printed(_))
++            || chord.up != Some(false)
++            || chord.places.len() != 3
++            || ![a, b, c]
++                .iter()
++                .all(|e| e.places.len() == 1 && chord.places.contains(&e.places[0]))
++        {
++            return None;
++        }
++        return Some(vec![
++            extend(vec![rest.clone(), Ev::spacer(chord.dur, chord.x)], a, high),
++            extend(vec![Ev::spacer(rest.dur, rest.x), chord.clone()], c, low),
++            vec![gap_event, b.clone()],
++        ]);
++    }
++    if c.dur == span
++        && b.dur == a.dur
++        && duration(&low) + b.dur == span
++        && a.stem != b.stem
++        && a.stem?.y1 < b.stem?.y0
++        && start
++            .iter()
++            .all(|n| n.is_note() && n.up == Some(false) && n.y() < b.y())
++    {
++        return Some(vec![
++            extend(start.to_vec(), a, high),
++            vec![gap_event.clone(), c.clone()],
++            extend(vec![gap_event], b, low),
++        ]);
++    }
++    None
++}
++
++// If a paired figure returns to its high note on a sustained up-stem,
++// the opening can belong to that line even though both stems point down.
++// Move complete beams only. Keep an incoming tie with its printed head.
++pub(super) fn returning(lines: &mut [Vec<Ev>], sp: f64) {
++    let Some((first, rest)) = lines.split_first_mut() else {
++        return;
++    };
++    let [gap, sustained] = first.as_slice() else {
++        return;
++    };
++    if gap.rest != Rest::Blank
++        || sustained.up != Some(true)
++        || sustained.heads.len() != 1
++        || sustained.grace.is_some()
++        || sustained.dur < Q::int(2)
++        || sustained.on_staff.is_some()
++        || !sustained.tuplets.is_empty()
++        || rest
++            .iter()
++            .filter(|v| v.first().is_some_and(Ev::is_note))
++            .count()
++            != 1
++    {
++        return;
++    }
++    let Some(other) = rest.iter_mut().find(|v| v.first().is_some_and(Ev::is_note)) else {
++        return;
++    };
++    let i = other
++        .iter()
++        .take_while(|n| !n.beam_polys.is_empty())
++        .count();
++    let (run, chords) = other.split_at(i);
++    let Some(chord) = chords.first() else { return };
++    if i == 0
++        || !i.is_multiple_of(2)
++        || duration(run) != gap.dur
++        || duration(chords) != sustained.dur
++        || !chords
++            .iter()
++            .all(|e| e.heads.len() > 1 && e.up == Some(false) && e.y() > sustained.y() + 2.0 * sp)
++        || !chord
++            .heads
++            .iter()
++            .any(|h| (h.x0 - sustained.x).abs() < 0.5 * sp)
++        || !run.iter().all(|n| {
++            n.up == Some(false)
++                && n.heads.len() == 1
++                && n.grace.is_none()
++                && n.tied.is_empty()
++                && n.tuplets.is_empty()
++                && n.on_staff.is_none()
++                && n.loose.is_empty()
++                && n.doubts.iter().all(|d| *d == crate::doubt::TIE_ENDS)
++        })
++        || !run.chunks_exact(2).all(|p| {
++            p[0].places == sustained.places
++                && p[1].y() > p[0].y() + 2.0 * sp
++                && p[0].dur == p[1].dur
++                && !p[0].beam_polys.is_disjoint(&p[1].beam_polys)
++        })
++    {
++        return;
++    }
++    let notes = other.splice(..i, [gap.clone()]);
++    first.splice(..1, notes);
++}
++
++// Two overlapping stems with two distinct tips, each meeting its own
++// beam, can resemble a single stem carrying two beams. Split only if
++// every column confirms that drawing and both earlier lines finish
++// exactly on the beat where this pair begins.
++fn split_column(e: &Ev, pg: &super::Page, sp: f64) -> Option<(Ev, Ev)> {
++    if e.up != Some(true)
++        || e.heads.len() != 3
++        || e.place_of.len() != 3
++        || e.places.len() != 3
++        || e.dur != Q::new(1, 4)
++        || e.beam_polys.len() != 2
++        || !e.fingers.is_empty()
++        || !e.marks.is_empty()
++        || e.dynamic.is_some()
++        || !e.before.is_empty()
++        || !e.after.is_empty()
++        || e.slur_open != 0
++    {
++        return None;
++    }
++    let stem = e.stem?;
++    let top = e
++        .heads
++        .iter()
++        .enumerate()
++        .min_by(|a, b| a.1.y.total_cmp(&b.1.y))?
++        .0;
++    let mut strokes = pg.overlapping.iter().filter(|(a, b)| {
++        (a.x - stem.x).abs() < 0.1 * sp
++            && (a.y0 - stem.y0).abs() < 0.1 * sp
++            && (b.y1 - stem.y1).abs() < 0.1 * sp
++            && (a.y1 - e.heads[top].y).abs() < 0.26 * sp
++            && b.y0 - a.y0 > 0.75 * sp
++            && b.y1 - a.y1 > sp
++    });
++    let &(a, b) = strokes.next()?;
++    if strokes.next().is_some() {
++        return None;
++    }
++    let beam = |y: f64| {
++        e.beam_polys.iter().copied().find(|&id| {
++            crate::staff::poly_y_at(&pg.polys[id], stem.x)
++                .is_some_and(|v| (y - v).abs() < 0.22 * sp)
++        })
++    };
++    let (first, second) = (beam(a.y0)?, beam(b.y0)?);
++    if first == second {
++        return None;
++    }
++    let separate = |high: bool| {
++        let mut n = e.clone();
++        n.stem = Some(if high { a } else { b });
++        n.beam_polys = [if high { first } else { second }].into_iter().collect();
++        n.dur = Q::new(1, 2);
++        n.heads.clear();
++        n.place_of.clear();
++        for i in 0..e.heads.len() {
++            if (i == top) == high {
++                n.heads.push(e.heads[i]);
++                n.place_of.push(e.place_of[i]);
++            }
++        }
++        n.places = n.place_of.clone();
++        n.places.sort();
++        n.accs.retain(|k, _| n.places.contains(k));
++        if !high {
++            n.slur_close = 0;
++        }
++        n
++    };
++    Some((separate(true), separate(false)))
++}
++
++pub(super) fn beams(events: &[Ev], pg: &super::Page, sp: f64, len: Q) -> Option<Vec<Vec<Ev>>> {
++    let [lead @ .., a, b] = events else {
++        return None;
++    };
++    if lead.len() < 4
++        || a.beam_polys.len() != 2
++        || a.beam_polys != b.beam_polys
++        || events.iter().any(|n| !ordinary(n) || !n.is_note())
++        || lead
++            .iter()
++            .any(|e| e.up.is_none() || !e.beam_polys.is_disjoint(&a.beam_polys))
++        || lead.last()?.x + sp > a.x
++        || a.x + sp > b.x
++    {
++        return None;
++    }
++    let (mut upper, mut lower): (Vec<_>, Vec<_>) =
++        lead.iter().cloned().partition(|n| n.up == Some(true));
++    if !upper.iter().all(|e| e.heads.len() == 1)
++        || !lower.iter().all(|e| e.heads.len() == 2)
++        || duration(&upper) + Q::ONE != len
++        || duration(&lower) + Q::ONE != len
++        || (upper.first()?.x - lower.first()?.x).abs() > 0.4 * sp
++    {
++        return None;
++    }
++    for n in [a, b] {
++        let (u, l) = split_column(n, pg, sp)?;
++        upper.push(u);
++        lower.push(l);
++    }
++    Some(vec![upper, lower])
++}
