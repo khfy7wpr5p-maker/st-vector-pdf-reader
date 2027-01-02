@@ -5,11 +5,12 @@ import {drawSolo} from './solo-pdf.mjs'
 import {drawEnsemble} from './ensemble-pdf.mjs'
 import {drawTies} from './tie-pdf.mjs'
 
-export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, signs, ties, unison, solo, ensemble, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
+export function studyPdf({pages=1, textOnly=false, tab, stack=false, changes=false, signs, ties, unison, solo, ensemble, omitTime=false, omitPageTwoStart=false, transform='', box='', symbols=['','','']}={}) {
   const source=new TextDecoder().decode(examplePdf({symbols}))
   const objects=Array.from(source.matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),m=>m[1])
   const template=objects[2]
   let music=objects[3].split('\nstream\n')[1].split('\nendstream')[0]
+  if (tab) music=withTab(objects,music,tab)
   if (textOnly) music='BT /T 20 Tf 85 150 Td (Am   Em   Dm) Tj ET\nBT /T 16 Tf 85 100 Td (Practice text) Tj ET'
   if (changes) music=addChanges(objects,music)
   if (solo) music=drawSolo(objects,music,solo)
@@ -43,14 +44,31 @@ export function studyPdf({pages=1, textOnly=false, stack=false, changes=false, s
     objects[id]='<< /Length '+content.length+' >>\nstream\n'+content+'\nendstream'
   }
   objects[1]='<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+pages+' >>'
+  return new TextEncoder().encode(assemble(objects))
+}
+
+// Group 4 encodes a white row like the previous row with one set bit.
+// Invert the stencil so a solid dark rectangle must appear on the page.
+export function faxPdf({width=4096,height=4096,mask=true}={}) {
+  const source=new TextDecoder().decode(examplePdf({scan:true}))
+  const objects=Array.from(source.matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),m=>m[1])
+  const data='\xff'.repeat(height/8)+'\x00\x10\x01'
+  const type=mask?'/ImageMask true':'/ColorSpace /DeviceGray'
+  objects[10]='<< /Type /XObject /Subtype /Image '+type+' /BitsPerComponent 1 /Decode [1 0]'+
+    ' /Width '+width+' /Height '+height+' /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns '+
+    width+' >> /Length '+data.length+' >>\nstream\n'+data+'\nendstream'
+  return Buffer.from(assemble(objects),'latin1')
+}
+
+function assemble(objects) {
   let bytes='%PDF-1.4\n'
   let xref='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n'
   for (const [i,obj] of objects.entries()) {
     xref+=String(bytes.length).padStart(10,'0')+' 00000 n \n'
     bytes+=(i+1)+' 0 obj\n'+obj+'\nendobj\n'
   }
-  return new TextEncoder().encode(bytes+xref+'trailer\n<< /Size '+(objects.length+1)+
-    ' /Root 1 0 R >>\nstartxref\n'+bytes.length+'\n%%EOF\n')
+  return bytes+xref+'trailer\n<< /Size '+(objects.length+1)+
+    ' /Root 1 0 R >>\nstartxref\n'+bytes.length+'\n%%EOF\n'
 }
 
 // Original beamed exercise. Two heads on opposite sides of one stem sound together.
@@ -128,4 +146,26 @@ function addChanges(objects,music) {
     }).join('\n'))
     .replace('133 158 Td (Am) Tj ET','133 158 Td (Am) Tj ET\nBT /T 20 Tf 193 158 Td (Am) Tj ET')
     .replace('289 158 Td (Dm) Tj ET','289 158 Td (Dm) Tj ET\nBT /T 20 Tf 349 158 Td (N.C.) Tj ET')
+}
+
+// Six strings below the staff. A fret can split the outer string close
+// to the left or right margin, leaving one very short line segment.
+function withTab(objects,music,variant) {
+  const stream=t=>'<< /Length '+t.length+' >>\nstream\n'+t+'\nendstream'
+  const map=objects[9].split('\nstream\n')[1].split('\nendstream')[0]
+  objects[9]=stream(map.replace('3 beginbfchar','4 beginbfchar <58> <E06D>'))
+  objects[5]=objects[5].replace('/whole 9 0 R','/whole 9 0 R /tab 12 0 R')
+    .replace('87 /whole]','87 /whole /tab]').replace('/LastChar 87','/LastChar 88')
+    .replace('440]','440 350]')
+  objects.push(stream('350 0 d0 32 w 0 250 m 340 250 l 170 250 m 170 -250 l S'))
+  const lines=[music,'38 16 m 38 90 l S']
+  if (variant!=='unmarked') lines.push('BT /M 40 Tf 44 36 Td (X) Tj ET')
+  for(let i=0;i<6;i++) {
+    const y=16+i*8
+    if(i===0 && variant==='five') continue
+    if(i===0 && variant!=='right') lines.push('38 16 m 66 16 l S 74 16 m 562 16 l S')
+    else if(i===5 && variant==='right') lines.push('38 56 m 523 56 l S 531 56 m 562 56 l S')
+    else lines.push('38 '+y+' m 562 '+y+' l S')
+  }
+  return lines.join('\n')
 }

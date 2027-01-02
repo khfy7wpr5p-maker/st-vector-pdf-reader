@@ -1,9 +1,28 @@
+import {minVectorPaths} from './analysis.mjs'
+
 export function chooseRoute(pages) {
   if (!pages.length) return 'review'
   if (pages.every(page => page.kind === 'vector')) return 'copyist'
-  if (pages.every(page => page.kind === 'scan')) return 'omr'
+  // A few page numbers or rules on top of a scan don't supply vector notes.
+  const scanned = p => p.kind === 'scan' ||
+    (p.kind === 'mixed' && p.images > 0 && p.paths < minVectorPaths)
+  if (pages.some(p => p.kind === 'scan') && pages.every(scanned)) return 'omr'
   if (pages.every(page => page.kind === 'text')) return 'text'
   return 'review'
+}
+
+export function reviewMessage({bars, unread=[], notices=[], score},pages) {
+  if (pages.length && pages.every(p=>p.kind==='empty')) {
+    return 'Sayfalar boş görünüyor. İçerik varsa PDF’yi daha düşük çözünürlükte kaydedip yeniden deneyin.'
+  }
+  if (score) return 'Notaları dinleyebilirsiniz. Akor eşleşmelerini kontrol edin. MusicXML indirme kapalı.'
+  const count = new Set(unread.map(item=>item.bar)).size
+  const reason = count && bars
+    ? bars+' ölçüden '+count+' tanesi doğrulanamadı.'
+    : 'Nota okuma tamamlanamadı.'
+  const tab = notices.includes('left out: the tablature (its staves of six lines)')
+    ? ' TAB satırları okumaya dahil edilmedi.' : ''
+  return reason+tab+' Çalma ve MusicXML indirme kapalı.'
 }
 
 // Structural checks only. A teacher still has to verify the musical content.

@@ -59,3 +59,22 @@ test('only an explicit estimate on a validated reading carries the pickup hint',
   }
   assert.equal(engineDecision(input,()=>false).estimatedPickup,undefined)
 })
+
+test('a scanned book with text on some pages still needs optical recognition',()=>{
+  const scan={kind:'scan',images:1,paths:0}
+  const heading={kind:'mixed',images:1,paths:2}
+  assert.equal(chooseRoute([scan,heading]),'omr')
+  assert.equal(chooseRoute([scan,{...heading,paths:9}]),'review')
+  assert.equal(chooseRoute([{kind:'mixed'}]),'review')
+  assert.equal(chooseRoute([scan,{kind:'empty'}]),'review')
+})
+
+test('review explains blank previews, uncertain TAB measures and chord-only warnings',async()=>{
+  const {reviewMessage}=await import('../web/engine.mjs')
+  const pages=[{kind:'vector'}]
+  assert.match(reviewMessage({},[{kind:'empty'}]),/çözünürlük/)
+  const result={bars:8,unread:[{bar:3},{bar:3},{bar:4}],notices:['left out: the tablature (its staves of six lines)']}
+  assert.match(reviewMessage(result,pages),/8 ölçüden 2 tanesi.*TAB.*Çalma ve MusicXML indirme kapalı/)
+  assert.match(reviewMessage({score:{},notices:['warning']},pages),/Notaları dinleyebilirsiniz.*MusicXML indirme kapalı/)
+  assert.doesNotMatch(reviewMessage({},pages),/TAB|dinleyebilirsiniz/)
+})

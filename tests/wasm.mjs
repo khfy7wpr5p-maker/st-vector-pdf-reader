@@ -490,3 +490,25 @@ for (const kind of ['bridgeFree','bridgeFar']) {
   assert.ok(ensembleBar(kind,1).every(n=>!n.includes('<tie ')),kind)
 }
 console.log('Verified short ties at a staff crossing and fingering beside the following beam.')
+
+const fingerStudy=bracket=>decode(studyPdf({solo:{kind:'finger',bracket}}))
+const bracketed=fingerStudy(true)
+assert.deepEqual(bracketed.unread,[])
+assert.equal((bracketed.musicxml.match(/<time-modification>/g)??[]).length,3)
+const fingered=fingerStudy(false)
+assert.deepEqual(fingered.unread,[])
+assert.equal(fingered.notes,9)
+assert.match(fingered.musicxml,/<fingering[^>]*>3<\/fingering>/)
+assert.doesNotMatch(fingered.musicxml,/<time-modification>/)
+console.log('Verified segmented staff lines, fingering and a separate triplet bracket.')
+
+for(const tab of ['left','right']) {
+  const r=decode(studyPdf({tab}))
+  assert.ok(r,'a short segment of the '+tab+' edge must not turn TAB into a second part')
+  assert.equal(r.bars,3)
+  assert.equal(r.notes,3)
+  assert.deepEqual(r.unread,[])
+  assert.deepEqual(r.notices,['left out: the tablature (its staves of six lines)'])
+}
+for(const tab of ['five','unmarked']) assert.equal(decode(studyPdf({tab})),null)
+console.log('Verified marked TAB with split outer strings. Incomplete evidence still blocks approval.')

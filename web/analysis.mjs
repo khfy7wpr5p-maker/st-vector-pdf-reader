@@ -11,9 +11,12 @@ export function parseSymbol(source) {
   return { symbol: review && !suffix ? null : root.toUpperCase() + alter + suffix + bass, review }
 }
 
+export const minVectorPaths = 5
+
 function classify(hasText, paths, images) {
-  if (images) return hasText || paths ? 'mixed' : 'scan'
-  if (paths >= 5) return 'vector'
+  // Clipping and a paper background can add paths to a scan.
+  if (images) return hasText || paths >= minVectorPaths ? 'mixed' : 'scan'
+  if (paths >= minVectorPaths) return 'vector'
   if (hasText) return 'text'
   return paths ? 'unknown' : 'empty'
 }

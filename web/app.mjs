@@ -1,5 +1,5 @@
 import {openPdf, maxSize, render} from './pdf-reader.mjs'
-import {chooseRoute, convert} from './engine.mjs'
+import {chooseRoute, convert, reviewMessage} from './engine.mjs'
 import {chordNotes} from './triad.mjs'
 import {inspectScore} from './score.mjs'
 import {audition,playScore,pauseScore,stopAll} from './audio.mjs'
@@ -14,8 +14,8 @@ const states = {
   missing:['Motor yok','Bu sürümde Copyist kurulu olmadığı için yalnızca yazılı akorlar incelenebilir.'],
   error:['Motor hatası','Nota okuma tamamlanamadı. Akorları sayfadan kontrol edin.'],
   rejected:['Okunamadı','Copyist bu belgeden güvenilir bir nota çıktısı alamadı.'],
-  review:['Kontrol gerekli','Belgeyi sayfa sayfa kontrol edin. MusicXML indirme kapalı.'],
-  omr:['OMR gerekli','Sayfalar görüntü içeriyor. Ayrı bir OMR aracı kullanın. Dosya gönderilmedi.'],
+  review:['Kontrol gerekli'],
+  omr:['OMR gerekli','Bu PDF taranmış. Sayfaları görüntüleyebilirsiniz. Notaları dinlemek ve MusicXML indirmek için optik nota tanıma (OMR) gerekir.'],
   text:['Yalnızca metin','Metinden akor okunabilir. Nota süresi ve ölçü konumu belirlenemez.'],
   timeout:['Süre doldu','Okuma süresi 30 saniyeyi geçti. Daha kısa bir PDF deneyin.'],
 }
@@ -277,6 +277,7 @@ function present(session,result) {
     ? bars+' ölçü ve '+written+' nota okundu. '+(session.tracking
       ? 'Notalar çalarken akorlar vurgulanır.' : 'Yalnızca notalar çalınır.')
     : description
+  if (state==='review') el('summary').textContent = reviewMessage(result,session.pages)
   if (state==='ready' && result.cues) {
     el('summary').textContent += ' '+result.cues+' küçük nota kılavuz olarak yorumlandı. Bu notalar gösterilir ancak çalınmaz.'
     session.engine.cues = result.cues

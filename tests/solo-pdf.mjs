@@ -38,6 +38,28 @@ export function drawSolo(objects,music,options) {
       stroke(x+size*.325,y,y+size*.8)
     })
   }
+  if(options.kind==='finger') {
+    // The staff is printed one measure at a time. The first 3 sits just above
+    // the top line. A separate bracket, when present, belongs to a triplet.
+    lines[0]='0.8 w'
+    for (const left of [38,210,382]) {
+      for(let y=90;y<=130;y+=10) lines.push(left+' '+y+' m '+(left+172)+' '+y+' l S')
+      bar(left)
+    }
+    bar(554)
+    at(46,100,'G')
+    meter(84)
+    notes([110,142,175])
+    const xs=options.bracket ? [230,259,288,342] : [230,282,334]
+    for(const x of xs) {
+      at(x,115,'X')
+      stroke(x,115,85)
+    }
+    if(options.bracket) lines.push('224 147 m 224 154 l 254 154 l S 277 154 m 305 154 l 305 147 l S')
+    lines.push(options.bracket ? 'BT /T 16 Tf 261 148 Td (3) Tj ET' : 'BT /T 16 Tf 284 126 Td (3) Tj ET')
+    notes([404,459,510])
+    return lines.join('\n')
+  }
   bar(38)
   at(46,100,'G')
   if(options.kind==='split') {

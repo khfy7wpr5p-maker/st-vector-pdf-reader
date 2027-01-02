@@ -10,6 +10,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {checkHeads,checkFollowing,checkDoubledPitch,checkSoloRhythm,checkPrintedTies,holdCanvas} from './follow.mjs'
 import {examplePdf} from '../web/sample.mjs'
+import {studyPdf,faxPdf} from './score-pdf.mjs'
 
 const {chromium} = createRequire(import.meta.url)('playwright')
 const coverageDir=process.env.VPR_COVERAGE_DIR
@@ -112,6 +113,25 @@ try {
         await input.setInputFiles({name:'example.pdf',mimeType:'application/pdf',buffer:Buffer.from(bytes)})
         await page.locator('#engine[data-state="'+state+'"]').waitFor({timeout:6000})
       }
+      await loadPdf(faxPdf(),'omr')
+      assert.equal(await page.locator('#kind').textContent(),'Tarama')
+      assert.match(await page.locator('#summary').textContent(),/optik nota tanıma/)
+      assert.ok(await page.locator('#play').isDisabled())
+      assert.ok(await page.locator('#xml').isDisabled())
+      assert.deepEqual(await page.locator('#canvasSlot canvas').evaluate(c=>{
+        const gray=x=>c.getContext('2d').getImageData(x,c.height/2,1,1).data[0]
+        return [gray(4),gray(c.width/2)]
+      }),[255,0])
+      await loadPdf(faxPdf({mask:false}),'review')
+      await loadPdf(faxPdf({height:7000,width:6000}),'review')
+      await loadPdf(studyPdf({tab:'left'}),'review')
+      assert.match(await page.locator('#summary').textContent(),/TAB/)
+      assert.ok(await page.locator('#play').isDisabled())
+      assert.ok(await page.locator('#xml').isDisabled())
+      await loadPdf(studyPdf({solo:{kind:'finger'}}),'ready')
+      assert.ok(await page.locator('#play').isEnabled())
+      assert.ok(await page.locator('#xml').isEnabled())
+      assert.doesNotMatch(await page.locator('#summary').textContent(),/TAB/)
       await loadPdf(examplePdf({symbols:['','','']}),'ready')
       assert.deepEqual(await labels(),[])
       assert.equal(await page.locator('#symbols').isVisible(),false)
